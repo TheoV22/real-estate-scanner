@@ -1,11 +1,18 @@
 """Pydantic schemas for API request and response boundaries."""
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from backend.src.core.entities.property import DealScore, PropertyEntity
-from backend.src.core.entities.value_objects import EnergyGrade, PropertyType
+from backend.src.core.entities.value_objects import (
+    BuildingCondition,
+    ContactType,
+    EnergyGrade,
+    GHGGrade,
+    PropertyType,
+)
 
 
 class ScanRequestSchema(BaseModel):
@@ -18,6 +25,10 @@ class ScanRequestSchema(BaseModel):
     min_surface: float | None = Field(default=None, ge=0)
     property_type: str | None = Field(default=None)
     limit: int = Field(default=30, ge=1, le=100)
+    sources: list[str] | None = Field(
+        default=None,
+        description="Optional list of portal sources to scan ('bienici', 'pap', 'logic_immo', 'seloger')",
+    )
 
 
 class ValuationResponseSchema(BaseModel):
@@ -31,7 +42,7 @@ class ValuationResponseSchema(BaseModel):
 
 
 class PropertyResponseSchema(BaseModel):
-    """Property listing representation returned to clients."""
+    """Standardized property listing representation returned to clients."""
 
     id: str
     source: str
@@ -43,12 +54,36 @@ class PropertyResponseSchema(BaseModel):
     price_per_sqm: float
     city: str
     postal_code: str
+    department: str | None = None
+    district: int | None = None
     url: str
     rooms: int | None = None
     bedrooms: int | None = None
-    description: str = ""
+    bathrooms: int | None = None
+    floor: int | None = None
+    total_floors: int | None = None
+    has_elevator: bool | None = None
+    construction_year: int | None = None
+    building_condition: BuildingCondition = BuildingCondition.UNKNOWN
+    charges_monthly: float | None = None
+    property_tax_annual: float | None = None
+    contact_type: ContactType = ContactType.OTHER
+    is_private_seller: bool = False
+    has_balcony: bool | None = None
+    has_terrace: bool | None = None
+    has_garden: bool | None = None
+    has_parking: bool | None = None
+    has_cellar: bool | None = None
+    is_furnished: bool | None = None
     energy_grade: EnergyGrade = EnergyGrade.UNKNOWN
+    energy_consumption: float | None = None
+    ghg_grade: GHGGrade = GHGGrade.UNKNOWN
+    ghg_emission: float | None = None
+    has_renovation_potential: bool = False
+    description: str = ""
     images: list[str] = []
+    features: list[str] = []
+    extra_attributes: dict[str, Any] = {}
     valuation: ValuationResponseSchema | None = None
     created_at: datetime
 
@@ -74,12 +109,36 @@ class PropertyResponseSchema(BaseModel):
             price_per_sqm=entity.price_per_sqm,
             city=entity.city,
             postal_code=entity.postal_code,
+            department=entity.department,
+            district=entity.district,
             url=entity.url,
             rooms=entity.rooms,
             bedrooms=entity.bedrooms,
-            description=entity.description,
+            bathrooms=entity.bathrooms,
+            floor=entity.floor,
+            total_floors=entity.total_floors,
+            has_elevator=entity.has_elevator,
+            construction_year=entity.construction_year,
+            building_condition=entity.building_condition,
+            charges_monthly=entity.charges_monthly,
+            property_tax_annual=entity.property_tax_annual,
+            contact_type=entity.contact_type,
+            is_private_seller=entity.is_private_seller,
+            has_balcony=entity.has_balcony,
+            has_terrace=entity.has_terrace,
+            has_garden=entity.has_garden,
+            has_parking=entity.has_parking,
+            has_cellar=entity.has_cellar,
+            is_furnished=entity.is_furnished,
             energy_grade=entity.energy_grade,
+            energy_consumption=entity.energy_consumption,
+            ghg_grade=entity.ghg_grade,
+            ghg_emission=entity.ghg_emission,
+            has_renovation_potential=entity.has_renovation_potential,
+            description=entity.description,
             images=entity.images,
+            features=entity.features,
+            extra_attributes=entity.extra_attributes,
             valuation=val_dto,
             created_at=entity.created_at,
         )

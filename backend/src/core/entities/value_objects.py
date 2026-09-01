@@ -57,6 +57,98 @@ class EnergyGrade(StrEnum):
             return cls.UNKNOWN
 
 
+class GHGGrade(StrEnum):
+    """French GES (Greenhouse Gas) emissions diagnostic grades (A to G)."""
+
+    A = "A"
+    B = "B"
+    C = "C"
+    D = "D"
+    E = "E"
+    F = "F"
+    G = "G"
+    UNKNOWN = "UNKNOWN"
+
+    @classmethod
+    def from_string(cls, value: str | None) -> "GHGGrade":
+        if not value:
+            return cls.UNKNOWN
+        try:
+            return cls(value.strip().upper())
+        except ValueError:
+            return cls.UNKNOWN
+
+
+class BuildingCondition(StrEnum):
+    """Building physical condition category."""
+
+    NEW = "NEW"
+    GOOD = "GOOD"
+    TO_RENOVATE = "TO_RENOVATE"
+    UNKNOWN = "UNKNOWN"
+
+    @classmethod
+    def from_string(cls, value: str | None) -> "BuildingCondition":
+        if not value:
+            return cls.UNKNOWN
+        norm = value.strip().lower()
+        if "neuf" in norm or "new" in norm or "récent" in norm:
+            return cls.NEW
+        if "rénov" in norm or "travaux" in norm or "renov" in norm:
+            return cls.TO_RENOVATE
+        if "bon" in norm or "good" in norm or "parfait" in norm:
+            return cls.GOOD
+        return cls.UNKNOWN
+
+
+class ContactType(StrEnum):
+    """Origin contact / seller category."""
+
+    PRIVATE = "PRIVATE"
+    AGENCY = "AGENCY"
+    OTHER = "OTHER"
+
+    @classmethod
+    def from_string(cls, value: str | None) -> "ContactType":
+        if not value:
+            return cls.OTHER
+        norm = value.strip().lower()
+        if "particulier" in norm or "private" in norm or "pap" in norm:
+            return cls.PRIVATE
+        if "pro" in norm or "agency" in norm or "agence" in norm:
+            return cls.AGENCY
+        return cls.OTHER
+
+
+class HeatingType(StrEnum):
+    """Heating energy and installation type."""
+
+    INDIVIDUAL_ELECTRIC = "INDIVIDUAL_ELECTRIC"
+    INDIVIDUAL_GAS = "INDIVIDUAL_GAS"
+    COLLECTIVE_GAS = "COLLECTIVE_GAS"
+    COLLECTIVE_ELECTRIC = "COLLECTIVE_ELECTRIC"
+    HEAT_PUMP = "HEAT_PUMP"
+    OTHER = "OTHER"
+    UNKNOWN = "UNKNOWN"
+
+    @classmethod
+    def from_string(cls, value: str | None) -> "HeatingType":
+        if not value:
+            return cls.UNKNOWN
+        norm = value.strip().lower()
+        if "pompe" in norm or "heat_pump" in norm:
+            return cls.HEAT_PUMP
+        if "collectif" in norm and "gaz" in norm:
+            return cls.COLLECTIVE_GAS
+        if "collectif" in norm:
+            return cls.COLLECTIVE_ELECTRIC
+        if "gaz" in norm:
+            return cls.INDIVIDUAL_GAS
+        if "electrique" in norm or "électrique" in norm:
+            return cls.INDIVIDUAL_ELECTRIC
+        return cls.OTHER
+
+
 @dataclass(frozen=True)
 class Price:
     """Immutable price value object in EUR."""

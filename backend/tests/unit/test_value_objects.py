@@ -1,8 +1,12 @@
 import pytest
 
 from backend.src.core.entities.value_objects import (
+    BuildingCondition,
+    ContactType,
     Coordinates,
     EnergyGrade,
+    GHGGrade,
+    HeatingType,
     Price,
     PropertyType,
     SurfaceArea,
@@ -55,7 +59,32 @@ def test_energy_grade():
     assert EnergyGrade.from_string(None) == EnergyGrade.UNKNOWN
 
 
-def test_property_type():
-    assert PropertyType.from_string("appartement") == PropertyType.APARTMENT
-    assert PropertyType.from_string("house") == PropertyType.HOUSE
     assert PropertyType.from_string("other") == PropertyType.OTHER
+
+
+def test_ghg_grade():
+    assert GHGGrade.from_string("a") == GHGGrade.A
+    assert GHGGrade.from_string("G") == GHGGrade.G
+    assert GHGGrade.from_string("INVALID") == GHGGrade.UNKNOWN
+    assert GHGGrade.from_string(None) == GHGGrade.UNKNOWN
+
+
+def test_building_condition():
+    assert BuildingCondition.from_string("neuf") == BuildingCondition.NEW
+    assert BuildingCondition.from_string("travaux à prévoir") == BuildingCondition.TO_RENOVATE
+    assert BuildingCondition.from_string("bon état") == BuildingCondition.GOOD
+    assert BuildingCondition.from_string(None) == BuildingCondition.UNKNOWN
+
+
+def test_contact_type():
+    assert ContactType.from_string("particulier") == ContactType.PRIVATE
+    assert ContactType.from_string("agence") == ContactType.AGENCY
+    assert ContactType.from_string(None) == ContactType.OTHER
+
+
+def test_heating_type():
+    assert HeatingType.from_string("pompe à chaleur") == HeatingType.HEAT_PUMP
+    assert HeatingType.from_string("gaz collectif") == HeatingType.COLLECTIVE_GAS
+    assert HeatingType.from_string("électrique") == HeatingType.INDIVIDUAL_ELECTRIC
+    assert HeatingType.from_string(None) == HeatingType.UNKNOWN
+

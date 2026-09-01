@@ -1,5 +1,7 @@
 """Evaluate real estate property deals and compute investment metrics."""
 
+from dataclasses import replace
+
 from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
 
 # Standard French real estate benchmarks (EUR / m2 and monthly rent EUR / m2)
@@ -62,26 +64,7 @@ class EvaluateDealUseCase:
             deal_score=score,
             discount_percentage=discount,
         )
-        return PropertyEntity(
-            id=prop.id,
-            source=prop.source,
-            external_id=prop.external_id,
-            title=prop.title,
-            property_type=prop.property_type,
-            price=prop.price,
-            surface=prop.surface,
-            city=prop.city,
-            postal_code=prop.postal_code,
-            url=prop.url,
-            rooms=prop.rooms,
-            bedrooms=prop.bedrooms,
-            description=prop.description,
-            energy_grade=prop.energy_grade,
-            coordinates=prop.coordinates,
-            images=prop.images,
-            valuation=valuation,
-            created_at=prop.created_at,
-        )
+        return replace(prop, valuation=valuation)
 
     def _resolve_benchmark_price(self, city: str) -> float:
         normalized = city.strip().lower()

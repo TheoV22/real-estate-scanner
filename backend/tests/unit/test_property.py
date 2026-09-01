@@ -34,3 +34,47 @@ def test_valuation_entity_evaluation():
     assert val.deal_score == DealScore.HIGH_YIELD
     assert val.estimated_gross_yield == 5.2
     assert val.is_attractive is True
+
+
+def test_property_entity_standardized_contract_fields():
+    from backend.src.core.entities.value_objects import BuildingCondition, ContactType, GHGGrade
+
+    prop = PropertyEntity(
+        id="prop-ml-1",
+        source="pap",
+        external_id="pap-999",
+        title="Appartement à rénover Paris 10",
+        property_type=PropertyType.APARTMENT,
+        price=Price(200000.0),
+        surface=SurfaceArea(40.0),
+        city="Paris",
+        postal_code="75010",
+        department="75",
+        district=10,
+        url="https://www.pap.fr/annonces/rpap-999",
+        rooms=2,
+        bedrooms=1,
+        bathrooms=1,
+        floor=2,
+        has_elevator=False,
+        charges_monthly=100.0,
+        property_tax_annual=600.0,
+        contact_type=ContactType.PRIVATE,
+        building_condition=BuildingCondition.TO_RENOVATE,
+        energy_grade=EnergyGrade.F,
+        energy_consumption=350.0,
+        ghg_grade=GHGGrade.E,
+        ghg_emission=45.0,
+        has_renovation_potential=True,
+        features=["cellar", "renovation_potential"],
+        extra_attributes={"raw_portal": "pap"},
+    )
+
+    assert prop.is_private_seller is True
+    assert prop.annual_charges == 1200.0
+    assert prop.has_renovation_potential is True
+    assert prop.department == "75"
+    assert prop.district == 10
+    assert "renovation_potential" in prop.features
+    assert prop.extra_attributes["raw_portal"] == "pap"
+

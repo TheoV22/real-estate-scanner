@@ -10,7 +10,9 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
 from backend.src.core.entities.value_objects import (
+    ContactType,
     EnergyGrade,
+    GHGGrade,
     Price,
     PropertyType,
     SurfaceArea,
@@ -27,9 +29,21 @@ EXCEL_COLUMNS = [
     "price_per_sqm",
     "city",
     "postal_code",
+    "department",
     "rooms",
     "bedrooms",
+    "bathrooms",
+    "floor",
+    "has_elevator",
+    "charges_monthly",
+    "property_tax_annual",
+    "contact_type",
     "energy_grade",
+    "energy_consumption_kwh",
+    "ghg_grade",
+    "ghg_emission_kg",
+    "has_renovation_potential",
+    "features",
     "est_market_price_sqm",
     "est_gross_yield_pct",
     "discount_pct",
@@ -148,16 +162,21 @@ class ExcelPropertyRepository:
         if not ws:
             return []
         entities: list[PropertyEntity] = []
-        for row in ws.iter_rows(min_row=2, values_only=True):
+        rows = list(ws.iter_rows(values_only=True))
+        wb.close()
+        if len(rows) < 2:
+            return []
+        header = [str(col).strip().lower() if col else "" for col in rows[0]]
+        for row in rows[1:]:
             if row and row[0]:
-                entity = self._deserialize_row(row)
+                entity = self._deserialize_row(row, header)
                 if entity:
                     entities.append(entity)
-        wb.close()
         return entities
 
     def _serialize_property(self, p: PropertyEntity) -> list[Any]:
         val = p.valuation
+        features_str = ",".join(p.features) if p.features else ""
         return [
             p.id,
             p.source,
@@ -169,9 +188,21 @@ class ExcelPropertyRepository:
             p.price_per_sqm,
             p.city,
             p.postal_code,
+            p.department or "",
             p.rooms or "",
             p.bedrooms or "",
+            p.bathrooms or "",
+            p.floor if p.floor is not None else "",
+            p.has_elevator if p.has_elevator is not None else "",
+            p.charges_monthly if p.charges_monthly is not None else "",
+            p.property_tax_annual if p.property_tax_annual is not None else "",
+            p.contact_type.value,
             p.energy_grade.value,
+            p.energy_consumption if p.energy_consumption is not None else "",
+            p.ghg_grade.value,
+            p.ghg_emission if p.ghg_emission is not None else "",
+            p.has_renovation_potential,
+            features_str,
             val.estimated_market_price_per_sqm if val else "",
             val.estimated_gross_yield if val else "",
             val.discount_percentage if val else "",
@@ -181,41 +212,135 @@ class ExcelPropertyRepository:
             p.description,
         ]
 
-    def _deserialize_row(self, row: tuple[Any, ...]) -> PropertyEntity | None:
+    def _deserialize_row(
+        self, row: tuple[Any, ...], header: list[str] | None = None
+    ) -> PropertyEntity | None:
         try:
-            val = self._extract_valuation(row)
+            col_map = {col: i for i, col in enumerate(header)} if header else {}
+
+            def get_val(name: str, fallback_idx: int) -> Any:
+                if name in col_map and col_map[name] < len(row):
+                    return row[col_map[name]]
+                return row[fallback_idx] if fallback_idx < len(row) else None
+
+            p_id = str(get_val("id", 0))
+            source = str(get_val("source", 1))
+            ext_id = str(get_val("external_id", 2))
+            title = str(get_val("title", 3))
+            p_type_str = str(get_val("property_type", 4))
+            price_val = float(get_val("price_eur", 5))
+            surface_val = float(get_val("surface_sqm", 6))
+            city = str(get_val("city", 8))
+            postal_code = str(get_val("postal_code", 9))
+            url = str(get_val("url", 29 if len(row) > 25 else 17))
+            created_raw = get_val("created_at", 30 if len(row) > 25 else 18)
+            desc_raw = get_val("description", 31 if len(row) > 25 else 19)
+
             created_at = (
-                datetime.fromisoformat(str(row[18]))
-                if len(row) > 18 and row[18]
+                datetime.fromisoformat(str(created_raw))
+                if created_raw not in ("", None)
                 else datetime.now(UTC)
             )
+
+            rooms_raw = get_val("rooms", 10 if len(row) < 25 else 11)
+            bedrooms_raw = get_val("bedrooms", 11 if len(row) < 25 else 12)
+            egrade_raw = get_val("energy_grade", 12 if len(row) < 25 else 19)
+
+            val = self._extract_valuation(row, col_map)
+            features_raw = str(get_val("features", 24) or "")
+            features = [f.strip() for f in features_raw.split(",") if f.strip()]
+
             return PropertyEntity(
-                id=str(row[0]),
-                source=str(row[1]),
-                external_id=str(row[2]),
-                title=str(row[3]),
-                property_type=PropertyType.from_string(str(row[4])),
-                price=Price(float(row[5])),
-                surface=SurfaceArea(float(row[6])),
-                city=str(row[8]),
-                postal_code=str(row[9]),
-                rooms=int(row[10]) if row[10] not in ("", None) else None,
-                bedrooms=int(row[11]) if row[11] not in ("", None) else None,
-                energy_grade=EnergyGrade.from_string(str(row[12])),
-                url=str(row[17]),
+                id=p_id,
+                source=source,
+                external_id=ext_id,
+                title=title,
+                property_type=PropertyType.from_string(p_type_str),
+                price=Price(price_val),
+                surface=SurfaceArea(surface_val),
+                city=city,
+                postal_code=postal_code,
+                department=str(get_val("department", 10)) or None,
+                rooms=int(rooms_raw) if rooms_raw not in ("", None) else None,
+                bedrooms=int(bedrooms_raw) if bedrooms_raw not in ("", None) else None,
+                bathrooms=(
+                    int(get_val("bathrooms", 13))
+                    if get_val("bathrooms", 13) not in ("", None)
+                    else None
+                ),
+                floor=(
+                    int(get_val("floor", 14)) if get_val("floor", 14) not in ("", None) else None
+                ),
+                has_elevator=(
+                    bool(get_val("has_elevator", 15))
+                    if get_val("has_elevator", 15) not in ("", None)
+                    else None
+                ),
+                charges_monthly=(
+                    float(get_val("charges_monthly", 16))
+                    if get_val("charges_monthly", 16) not in ("", None)
+                    else None
+                ),
+                property_tax_annual=(
+                    float(get_val("property_tax_annual", 17))
+                    if get_val("property_tax_annual", 17) not in ("", None)
+                    else None
+                ),
+                contact_type=ContactType.from_string(str(get_val("contact_type", 18))),
+                energy_grade=EnergyGrade.from_string(str(egrade_raw)),
+                energy_consumption=(
+                    float(get_val("energy_consumption_kwh", 20))
+                    if get_val("energy_consumption_kwh", 20) not in ("", None)
+                    else None
+                ),
+                ghg_grade=GHGGrade.from_string(str(get_val("ghg_grade", 21))),
+                ghg_emission=(
+                    float(get_val("ghg_emission_kg", 22))
+                    if get_val("ghg_emission_kg", 22) not in ("", None)
+                    else None
+                ),
+                has_renovation_potential=bool(get_val("has_renovation_potential", 23) is True),
+                features=features,
+                url=url,
                 created_at=created_at,
-                description=str(row[19]) if len(row) > 19 and row[19] else "",
+                description=str(desc_raw) if desc_raw else "",
                 valuation=val,
             )
         except Exception:
             return None
 
-    def _extract_valuation(self, row: tuple[Any, ...]) -> ValuationEntity | None:
-        if len(row) > 16 and row[13] != "" and row[13] is not None:
-            return ValuationEntity(
-                estimated_market_price_per_sqm=float(row[13]),
-                estimated_gross_yield=float(row[14]) if row[14] != "" else 0.0,
-                discount_percentage=float(row[15]) if row[15] != "" else 0.0,
-                deal_score=DealScore(str(row[16])) if row[16] else DealScore.UNKNOWN,
-            )
+    def _extract_valuation(
+        self, row: tuple[Any, ...], col_map: dict[str, int]
+    ) -> ValuationEntity | None:
+        try:
+            m_price_idx = col_map.get("est_market_price_sqm", 25 if len(row) > 25 else 13)
+            yield_idx = col_map.get("est_gross_yield_pct", 26 if len(row) > 25 else 14)
+            disc_idx = col_map.get("discount_pct", 27 if len(row) > 25 else 15)
+            score_idx = col_map.get("deal_score", 28 if len(row) > 25 else 16)
+
+            if (
+                m_price_idx < len(row)
+                and row[m_price_idx] != ""
+                and row[m_price_idx] is not None
+            ):
+                return ValuationEntity(
+                    estimated_market_price_per_sqm=float(row[m_price_idx]),
+                    estimated_gross_yield=(
+                        float(row[yield_idx])
+                        if yield_idx < len(row) and row[yield_idx] != ""
+                        else 0.0
+                    ),
+                    discount_percentage=(
+                        float(row[disc_idx])
+                        if disc_idx < len(row) and row[disc_idx] != ""
+                        else 0.0
+                    ),
+                    deal_score=(
+                        DealScore(str(row[score_idx]))
+                        if score_idx < len(row) and row[score_idx]
+                        else DealScore.UNKNOWN
+                    ),
+                )
+        except Exception:
+            return None
         return None
