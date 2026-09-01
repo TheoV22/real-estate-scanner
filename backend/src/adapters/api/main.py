@@ -1,0 +1,65 @@
+"""FastAPI application entrypoint."""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.src.adapters.api.routes.properties import get_properties_service
+from backend.src.adapters.api.routes.properties import router as properties_router
+from backend.src.adapters.api.routes.scan import get_scanner_service
+from backend.src.adapters.api.routes.scan import router as scan_router
+from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
+from backend.src.adapters.scrapers.bienici import BienIciAdapter
+from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
+from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
+from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
+from backend.src.core.use_cases.scan_listings import ScanListingsUseCase
+
+
+def create_app(
+    repository: ExcelPropertyRepository | None = None,
+    scanner_use_case: ScanListingsUseCase | None = None,
+    get_properties_use_case: GetPropertiesUseCase | None = None,
+    evaluator: EvaluateDealUseCase | None = None,
+) -> FastAPI:
+    """Application factory wiring hexagonal dependencies."""
+    app = FastAPI(
+        title="Real Estate Scanner API",
+        version="0.1.0",
+        description="REST API for scanning, evaluating, and exporting French real estate deals",
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    repo = repository or ExcelPropertyRepository()
+    eval_uc = evaluator or EvaluateDealUseCase()
+    get_uc = get_properties_use_case or GetPropertiesUseCase(repo)
+    if not scanner_use_case:
+        scraper = BienIciAdapter()
+        notifier = InMemoryNotificationAdapter()
+        scanner_use_case = ScanListingsUseCase(
+            listing_sources=[scraper],
+            repository=repo,
+            evaluator=eval_uc,
+            notifier=notifier,
+        )
+
+    app.dependency_overrides[get_properties_service] = lambda: get_uc
+    app.dependency_overrides[get_scanner_service] = lambda: scanner_use_case
+
+    app.include_router(properties_router)
+    app.include_router(scan_router)
+
+    @app.get("/api/health")
+    async def health_check() -> dict[str, str]:
+        return {"status": "ok", "app": "real-estate-scanner"}
+
+    return app
+
+
+app = create_app()

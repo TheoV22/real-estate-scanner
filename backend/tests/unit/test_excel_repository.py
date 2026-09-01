@@ -1,0 +1,92 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
+from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
+from backend.src.core.entities.value_objects import EnergyGrade, Price, PropertyType, SurfaceArea
+
+
+@pytest.fixture
+def temp_excel_path(tmp_path: Path) -> Path:
+    return tmp_path / "test_properties.xlsx"
+
+
+@pytest.mark.asyncio
+async def test_excel_repository_save_and_retrieve(temp_excel_path: Path):
+    repo = ExcelPropertyRepository(file_path=temp_excel_path)
+
+    # Initial state is empty
+    existing_ids = await repo.get_existing_ids()
+    assert existing_ids == set()
+
+    prop1 = PropertyEntity(
+        id="prop-test-1",
+        source="bienici",
+        external_id="bienici-111",
+        title="Appartement T3 Paris 11",
+        property_type=PropertyType.APARTMENT,
+        price=Price(500000.0),
+        surface=SurfaceArea(55.0),
+        city="Paris",
+        postal_code="75011",
+        url="https://www.bienici.com/annonce/111",
+        rooms=3,
+        bedrooms=2,
+        energy_grade=EnergyGrade.D,
+        valuation=ValuationEntity(
+            estimated_market_price_per_sqm=10000.0,
+            estimated_gross_yield=4.2,
+            deal_score=DealScore.FAIR,
+            discount_percentage=9.09,
+        ),
+    )
+
+    prop2 = PropertyEntity(
+        id="prop-test-2",
+        source="bienici",
+        external_id="bienici-222",
+        title="Maison de ville Lyon",
+        property_type=PropertyType.HOUSE,
+        price=Price(350000.0),
+        surface=SurfaceArea(100.0),
+        city="Lyon",
+        postal_code="69007",
+        url="https://www.bienici.com/annonce/222",
+        rooms=5,
+        bedrooms=3,
+        energy_grade=EnergyGrade.C,
+        valuation=ValuationEntity(
+            estimated_market_price_per_sqm=4500.0,
+            estimated_gross_yield=5.6,
+            deal_score=DealScore.HIGH_YIELD,
+            discount_percentage=22.22,
+        ),
+    )
+
+    saved_count = await repo.save_properties([prop1, prop2])
+    assert saved_count == 2
+    assert os.path.exists(temp_excel_path)
+
+    # Check existing IDs
+    updated_ids = await repo.get_existing_ids()
+    assert "bienici-111" in updated_ids
+    assert "bienici-222" in updated_ids
+
+    # Query all
+    all_props = await repo.list_properties()
+    assert len(all_props) == 2
+
+    # Query with filter
+    lyon_props = await repo.list_properties(city="Lyon")
+    assert len(lyon_props) == 1
+    assert lyon_props[0].city == "Lyon"
+    assert lyon_props[0].valuation is not None
+    assert lyon_props[0].valuation.deal_score == DealScore.HIGH_YIELD
+
+    # Query by ID
+    fetched = await repo.get_by_id("prop-test-1")
+    assert fetched is not None
+    assert fetched.external_id == "bienici-111"
+    assert fetched.price.amount == 500000.0

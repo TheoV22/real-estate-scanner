@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 
+
 def inspect_repository(root_dir: str = ".") -> dict:
     root = Path(root_dir).resolve()
     report = {
@@ -53,7 +54,7 @@ def inspect_repository(root_dir: str = ".") -> dict:
         # Filter dirnames in-place
         dirnames[:] = [d for d in dirnames if d not in ignore_dirs and not d.startswith(".")]
         rel_dir = Path(dirpath).relative_to(root)
-        
+
         # Limit depth to 2
         if len(rel_dir.parts) > 2:
             continue
@@ -63,7 +64,7 @@ def inspect_repository(root_dir: str = ".") -> dict:
 
         for fname in filenames:
             rel_file = rel_dir / fname if str(rel_dir) != "." else Path(fname)
-            
+
             if fname in markers:
                 lang, mgr = markers[fname]
                 report["languages"].add(lang)
@@ -74,7 +75,7 @@ def inspect_repository(root_dir: str = ".") -> dict:
             # Inspect package.json
             if fname == "package.json":
                 try:
-                    with open(Path(dirpath) / fname, "r", encoding="utf-8") as f:
+                    with open(Path(dirpath) / fname, encoding="utf-8") as f:
                         pkg = json.load(f)
                         scripts = pkg.get("scripts", {})
                         if scripts:
@@ -106,7 +107,7 @@ def inspect_repository(root_dir: str = ".") -> dict:
             # Inspect pyproject.toml
             if fname == "pyproject.toml":
                 try:
-                    with open(Path(dirpath) / fname, "r", encoding="utf-8") as f:
+                    with open(Path(dirpath) / fname, encoding="utf-8") as f:
                         content = f.read()
                         if "fastapi" in content.lower():
                             report["frameworks"].append("FastAPI")

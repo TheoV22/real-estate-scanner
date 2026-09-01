@@ -1,2 +1,94 @@
-# real-estate-scanner
-Real Estate Scanner project.
+# Real Estate Scanner — French Deal Finder & Evaluator
+
+An automated French real estate scanner and deal evaluator built with **Hexagonal (Ports & Adapters) Architecture**, **FastAPI**, **openpyxl**, and **React + Tailwind CSS**.
+
+---
+
+## 🏗️ Architectural Topology (Hexagonal)
+
+```mermaid
+graph TD
+    subgraph Frontend["Frontend (React + Tailwind + Vite)"]
+        UI["Dashboard & Filter Controls"]
+    end
+
+    subgraph Adapters["Infrastructure Adapters (backend/src/adapters)"]
+        A_Scrap["Bien'ici Scraper Adapter (HTTPX)"]
+        A_DB["Excel Storage Adapter (openpyxl)"]
+        A_API["FastAPI REST Controller"]
+        A_Notify["In-Memory Deal Alert Adapter"]
+    end
+
+    subgraph Ports["Ports (backend/src/ports)"]
+        P_Source["ListingSourcePort (Protocol)"]
+        P_Repo["PropertyRepositoryPort (Protocol)"]
+        P_Notify["NotificationPort (Protocol)"]
+    end
+
+    subgraph Core["Core Domain (backend/src/core)"]
+        C_Entities["Property & Valuation Entities"]
+        C_Scan["ScanListingsUseCase"]
+        C_Eval["EvaluateDealUseCase"]
+        C_Get["GetPropertiesUseCase"]
+    end
+
+    UI --> A_API
+    A_API --> C_Scan
+    A_API --> C_Get
+    A_Scrap -.-> P_Source
+    A_DB -.-> P_Repo
+    A_Notify -.-> P_Notify
+    C_Scan --> P_Source
+    C_Scan --> P_Repo
+    C_Scan --> P_Notify
+    C_Scan --> C_Eval
+    C_Eval --> C_Entities
+```
+
+---
+
+## ✨ Features
+
+- **Portal Scraper (Bien'ici)**: Extracts real-time French property listings using the structured Bien'ici search API with fallback resiliency.
+- **Deal Valuation Engine**: Calculates price per m², compares against regional market benchmarks (Paris, Lyon, Marseille, Bordeaux, Lille, Nice, etc.), and computes gross rental yield.
+- **Persistent Excel Database**: Local persistence in `data/properties.xlsx` with automatic deduplication, header styling, and export support.
+- **FastAPI REST API**: Endpoints for querying (`/api/properties`), triggering live scans (`/api/scan`), and exporting spreadsheets (`/api/properties/export/excel`).
+- **Interactive UI (React + Tailwind)**: Modern dashboard featuring deal badges, city quick filters, gross yield indicators, scan triggers, and detail modal inspections.
+
+---
+
+## 🚀 Quickstart
+
+### 1. Run the CLI Scanner
+```bash
+make run
+```
+
+### 2. Start the Backend API
+```bash
+make dev-backend
+# API docs available at http://localhost:8000/docs
+```
+
+### 3. Start the Frontend Dashboard
+```bash
+cd frontend
+npm run dev
+# Dashboard accessible at http://localhost:3000
+```
+
+---
+
+## 🧪 Quality Gates & Testing
+
+```bash
+# Run unit & boundary tests with coverage
+make test-cov
+
+# Run linter & formatter
+make lint
+make format
+
+# Run strict type checking
+make typecheck
+```
