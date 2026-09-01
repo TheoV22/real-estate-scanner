@@ -1,9 +1,15 @@
-.PHONY: run test lint format typecheck dev-backend dev-frontend
+.PHONY: run test test-cov lint format typecheck dev-backend dev-frontend app
 
 VENV_BIN := .venv/bin
 
+app:
+	@make -j 2 dev-backend dev-frontend
+
 run:
 	PYTHONPATH=backend/src:backend $(VENV_BIN)/python scripts/main.py
+
+dev-frontend:
+	cd frontend	&& npm run dev
 
 dev-backend:
 	PYTHONPATH=backend/src:backend $(VENV_BIN)/uvicorn backend.src.adapters.api.main:app --reload --port 8000

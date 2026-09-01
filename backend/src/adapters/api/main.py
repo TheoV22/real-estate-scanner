@@ -55,6 +55,15 @@ def create_app(
     app.include_router(properties_router)
     app.include_router(scan_router)
 
+    @app.get("/")
+    async def root() -> dict[str, str]:
+        return {
+            "message": "Real Estate Scanner API is active.",
+            "docs": "/docs",
+            "frontend": "http://localhost:3000",
+            "health": "/api/health",
+        }
+
     @app.get("/api/health")
     async def health_check() -> dict[str, str]:
         return {"status": "ok", "app": "real-estate-scanner"}
