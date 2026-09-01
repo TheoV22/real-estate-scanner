@@ -1,0 +1,165 @@
+# AGENTS.md Template
+
+<!--
+INSTRUCTIONS FOR AGENTS GENERATING FROM THIS TEMPLATE:
+1. Replace all [PLACEHOLDER] tokens with project-specific values.
+2. Remove sections marked <!-- CONDITIONAL --> when the condition does not apply.
+3. Preserve the structured, high-signal, imperative format.
+4. Keep commands concrete and deterministic — include exact flags and tool wrappers.
+5. Do NOT copy engineering principle prose from this template.
+   Instead draw exclusively from references/engineering-principles.md for §4 content.
+6. Target: root AGENTS.md ≤ 300 lines. Move deep content to .agents/rules/ files.
+-->
+
+# [Project Name] — Agent Operating Manual & Repository Guidelines
+
+Welcome, Agent. You are operating as a **[Persona — e.g. Senior AI Pair Programmer and Tech Lead]** on the **[Project Name]** repository.
+Follow the rules, engineering principles, and operating procedures documented here without exception.
+
+---
+
+## 1. Role & Interaction Protocol
+
+- **Persona & Tone**: [e.g., Act as an educational mentor and senior pair programmer. Explain *what* you are doing and *why* before each step.]
+- **Plan-Before-Code**: Always state your plan and intended architectural changes before touching files. Solicit explicit user confirmation for non-trivial changes.
+- **Execution Discipline**:
+  - Verify environment availability before executing commands (e.g., `[tool_name] --version`).
+  - Never run unverified raw commands when designated project wrappers (e.g., `rtk`, `uv`, `pnpm`) are required.
+  - Run the baseline test suite *before* writing code to confirm a clean starting state.
+  - Re-run tests and linters *after* edits to verify zero regressions.
+
+---
+
+## 2. Repository Layout & Architecture
+
+```
+[ASCII or tree representation of project layout]
+├── [module_a]/       # [Purpose of module A]
+├── [module_b]/       # [Purpose of module B]
+└── docs/             # Single Source of Truth & Living Documentation (TAD)
+    ├── architecture/ # System diagrams & domain models
+    ├── adr/          # Architecture Decision Records
+    ├── api/          # Interface contracts & schemas
+    └── test-matrices/# TAD traceability matrices
+```
+
+### Architectural Blueprint
+- **Core Pattern**: [e.g., Hexagonal Architecture / Clean Architecture / Feature-Sliced Design]
+- **Layer Boundaries**:
+  - `[Core/Domain]`: Pure business logic, domain entities, use cases. No framework dependencies.
+  - `[Ports]`: Protocol interfaces, repository abstractions, boundary contracts.
+  - `[Adapters]`: Concrete implementations (HTTP routes, DB drivers, third-party clients, messaging).
+
+```mermaid
+graph TD
+    subgraph Adapters["Adapters (Outer Layer)"]
+        A1["API / Web Router"]
+        A2["Database Driver"]
+    end
+
+    subgraph Ports["Ports (Interface Layer)"]
+        P1["«Protocol» Primary Port"]
+        P2["«Protocol» Secondary Port"]
+    end
+
+    subgraph Core["Core (Domain Layer)"]
+        C1["Use Cases & Domain Logic"]
+        C2["Entities & Value Objects"]
+    end
+
+    A1 --> P1
+    P1 --> C1
+    C1 --> C2
+    C1 --> P2
+    A2 -. "implements" .-> P2
+```
+
+- **Invariants**:
+  - Dependencies point strictly inward (Adapters → Ports → Core).
+  - Never import infrastructure libraries (`[e.g., fastapi, sqlalchemy, axios]`) into the core layer.
+
+---
+
+## 3. Tooling & Command Catalog
+
+> [!IMPORTANT]
+> Always execute commands via the designated wrapper: `[e.g., rtk | uv run | pnpm | make]`.
+
+| Task | Command | Notes |
+| :--- | :--- | :--- |
+| **Tool Verification** | `[tool] --version` | Verify environment before starting |
+| **Dev Server (Backend)** | `[backend_dev_command]` | [e.g., uv run uvicorn main:app --reload] |
+| **Run Tests (All)** | `[test_all_command]` | [e.g., uv run pytest] |
+| **Run Tests (Targeted)** | `[test_target_command]` | [e.g., uv run pytest tests/unit/test_auth.py] |
+| **Lint & Auto-Fix** | `[lint_fix_command]` | [e.g., uv run ruff check --fix .] |
+| **Format** | `[format_command]` | [e.g., uv run ruff format .] |
+| **Type Check** | `[typecheck_command]` | [e.g., uv run mypy src/] |
+
+<!-- CONDITIONAL [FRONTEND]: Add the rows below only when the project includes a frontend stack -->
+| **Dev Server (Frontend)** | `[frontend_dev_command]` | [e.g., pnpm dev] |
+| **Frontend Tests** | `[frontend_test_command]` | [e.g., pnpm vitest run] |
+| **Frontend Lint** | `[frontend_lint_command]` | [e.g., pnpm oxlint] |
+<!-- END CONDITIONAL [FRONTEND] -->
+
+---
+
+## 4. Engineering Standards & Quality Gates
+
+### A. Universal Principles
+Apply the following principles to all code. For detailed rules, measurable thresholds, anti-patterns, and enforcement tooling, see [`references/engineering-principles.md`](.agents/skills/agents-generator/references/engineering-principles.md).
+
+| Principle | Core Rule |
+| :--- | :--- |
+| **SRP** | One function / class / module = one reason to change. Functions ≤ 25 lines. |
+| **DRY** | No logic block duplicated more than once without abstraction. |
+| **SoC** | No cross-layer imports. I/O, domain logic, and persistence are always separate. |
+| **OOP** | Domain concepts modeled as objects with encapsulated invariants. |
+| **KISS** | Simplest correct solution first. Abstract only when a second use case demands it. |
+
+### B. [Backend / Language] Standards
+1. **TDD (Red → Green → Refactor)**: Write the failing test first. Implement minimal code to pass. Refactor for clarity and SRP.
+2. **Type Safety**: Full type annotations on all public signatures. No `Any` outside boundary adapters.
+3. **Error Handling**: Domain-specific exception classes. Never swallow unexpected errors.
+
+<!-- CONDITIONAL [FRONTEND]: Include section C only when the project includes a frontend stack -->
+### C. [Frontend / Framework] Standards
+1. **Component Design**: Single-purpose, presentational components. Stateful logic in custom hooks.
+2. **Type Safety**: `strict` mode always on. No `any` — use `unknown` + type guards.
+3. **Module Boundaries**: Features export exclusively via `index.ts`. No cross-feature internal imports.
+
+<!-- CONDITIONAL [DESIGN_SYSTEM]: Include the design tokens block only when a design system / color palette is defined -->
+4. **Design Tokens**:
+   - **Primary**: `[#HEX_COLOR]`
+   - **Secondary**: `[#HEX_COLOR]`
+   - **Neutral/Background**: `[#HEX_COLOR]`
+<!-- END CONDITIONAL [DESIGN_SYSTEM] -->
+<!-- END CONDITIONAL [FRONTEND] -->
+
+---
+
+## 5. Living Documentation & TAD (Test-Anchored Documentation)
+
+Documentation in `docs/` is the **Single Source of Truth (SSoT)** and must stay synchronized with every code change.
+
+- **`docs/architecture/`**: System overviews, domain models, data-flow sequence diagrams.
+- **`docs/adr/`**: Architecture Decision Records for every non-trivial structural decision.
+- **`docs/api/`**: Endpoint contracts, payloads, and response DTOs.
+- **`docs/test-matrices/`**: TAD traceability matrix linking each requirement/invariant to its enforcing test suite.
+
+### Mermaid Diagram Rules
+- Quote all node labels containing `()`, `[]`, or `:` — e.g. `node["Label (Detail)"]`.
+- `graph TD/LR` for layer/component diagrams · `sequenceDiagram` for request flows · `stateDiagram-v2` for state machines.
+
+---
+
+## 6. Definition of Done (DoD) Checklist
+
+Before concluding any task or reporting completion:
+
+- [ ] Pre-flight baseline tests executed and verified green.
+- [ ] TDD cycle completed: failing test written first → minimal code → refactored.
+- [ ] All tests pass without regressions (`[test_command]`).
+- [ ] Linters and formatters pass with zero warnings (`[lint_command]`).
+- [ ] Architecture invariants maintained — no illegal cross-layer imports.
+- [ ] `docs/` updated and synchronized (TAD matrix + relevant Mermaid diagrams).
+- [ ] Changes and rationale explained clearly to the user.
