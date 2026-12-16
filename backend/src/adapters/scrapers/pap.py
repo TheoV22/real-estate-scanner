@@ -10,6 +10,7 @@ from backend.src.adapters.scrapers.normalization import (
     extract_department,
     extract_district,
     extract_features,
+    resolve_fallback_location,
     safe_float,
     safe_int,
 )
@@ -38,7 +39,7 @@ DEFAULT_HEADERS = {
 
 
 class PapAdapter:
-    """Scraper adapter for PAP (Particulier à Particulier - direct private sales, 0% agency fees)."""
+    """Scraper adapter for PAP (Particulier à Particulier - direct private sales)."""
 
     def __init__(self, timeout: float = 15.0) -> None:
         self._timeout = timeout
@@ -166,14 +167,13 @@ class PapAdapter:
 
     def _generate_fallback_listings(self, criteria: ScanFilter) -> list[PropertyEntity]:
         """Mock listings from PAP private sellers when offline."""
-        city = criteria.city or "Paris"
-        p_code = "75018" if city.lower() == "paris" else "69007"
+        city, p_code = resolve_fallback_location(criteria.city, criteria.postal_codes)
         return [
             PropertyEntity(
                 id="pap-mock-1",
                 source="pap",
                 external_id="pap-101",
-                title=f"Vente directe particulier T2 {city} Montmartre",
+                title=f"Vente directe particulier T2 {city} centre",
                 property_type=PropertyType.APARTMENT,
                 price=Price(210000.0),
                 surface=SurfaceArea(38.0),
@@ -195,7 +195,10 @@ class PapAdapter:
                 ghg_emission=14.0,
                 has_renovation_potential=True,
                 features=["renovation_potential"],
-                description="Particulier vend 2 pièces lumineux sans frais d'agence. Idéal investissement locatif ou premier achat.",
+                description=(
+                    "Particulier vend 2 pièces lumineux sans frais d'agence. "
+                    "Idéal investissement locatif ou premier achat."
+                ),
                 url="https://www.pap.fr/annonces/rpap-101",
             ),
             PropertyEntity(
@@ -226,7 +229,10 @@ class PapAdapter:
                 ghg_grade=GHGGrade.C,
                 ghg_emission=12.0,
                 features=["garden", "parking"],
-                description="Maison sans intermédiaire, direct propriétaire. Très bon état, cour privative au calme.",
+                description=(
+                    "Maison sans intermédiaire, direct propriétaire. "
+                    "Très bon état, cour privative au calme."
+                ),
                 url="https://www.pap.fr/annonces/rpap-102",
             ),
         ]

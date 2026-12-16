@@ -27,7 +27,7 @@ async def trigger_scan(
     """Execute on-demand scan across supported real estate portals."""
     criteria = ScanFilter(
         city=payload.city,
-        postal_code=payload.postal_code,
+        postal_codes=tuple(payload.postal_codes or ()),
         min_price=payload.min_price,
         max_price=payload.max_price,
         min_surface=payload.min_surface,

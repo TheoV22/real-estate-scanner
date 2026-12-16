@@ -53,11 +53,16 @@ graph TD
 - **Deal Valuation Engine**: Calculates price per m², compares against regional market benchmarks (Paris, Lyon, Marseille, Bordeaux, Lille, Nice, etc.), and computes gross rental yield.
 - **Persistent Excel Database**: Local persistence in `data/properties.xlsx` with automatic deduplication, header styling, and export support.
 - **FastAPI REST API**: Endpoints for querying (`/api/properties`), triggering live scans (`/api/scan`), and exporting spreadsheets (`/api/properties/export/excel`).
-- **Interactive UI (React + Tailwind)**: Modern dashboard featuring deal badges, city quick filters, gross yield indicators, scan triggers, and detail modal inspections.
+- **Interactive UI (React + Tailwind)**: Lille-focused dashboard (postal codes `59000` + `59800`) featuring deal badges, gross yield indicators, scan triggers, and detail modal inspections.
 
 ---
 
 ## 🚀 Quickstart
+
+### 0. Install Dependencies
+```bash
+uv sync --extra dev
+```
 
 ### 1. Run the CLI Scanner
 ```bash
@@ -92,3 +97,13 @@ make format
 # Run strict type checking
 make typecheck
 ```
+
+---
+
+## 📚 Documentation & Agent Rules
+
+- [`AGENTS.md`](AGENTS.md) — root operating manual (architecture, standards, DoD)
+- [`backend/AGENTS.md`](backend/AGENTS.md) — FastAPI + hexagonal backend guide
+- [`frontend/AGENTS.md`](frontend/AGENTS.md) — React/TypeScript/Tailwind guide
+- [`.agents/rules/`](.agents/rules/) — contextual rules (architecture, testing, API, frontend, docs)
+- [`docs/`](docs/README.md) — living architecture, API contract, ADRs, and TAD matrix

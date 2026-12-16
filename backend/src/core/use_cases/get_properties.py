@@ -1,5 +1,7 @@
 """Query and filter persisted properties."""
 
+from collections.abc import Sequence
+
 from backend.src.core.entities.property import PropertyEntity
 from backend.src.ports.property_repository import PropertyRepositoryPort
 
@@ -13,6 +15,7 @@ class GetPropertiesUseCase:
     async def list_properties(
         self,
         city: str | None = None,
+        postal_codes: Sequence[str] | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,
@@ -23,6 +26,7 @@ class GetPropertiesUseCase:
         """Retrieve properties matching filter parameters."""
         return await self._repo.list_properties(
             city=city,
+            postal_codes=postal_codes,
             min_price=min_price,
             max_price=max_price,
             min_surface=min_surface,

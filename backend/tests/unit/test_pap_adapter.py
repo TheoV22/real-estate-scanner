@@ -26,7 +26,10 @@ SAMPLE_PAP_RESPONSE = {
             "dpe_valeur": 125.0,
             "ges_classe": "C",
             "ges_valeur": 15.0,
-            "texte": "Particulier vend appartement lumineux sans agence, travaux de rafraîchissement à prévoir.",
+            "texte": (
+                "Particulier vend appartement lumineux sans agence, "
+                "travaux de rafraîchissement à prévoir."
+            ),
             "photos": ["https://photos.pap.fr/img1.jpg"],
             "latitude": 48.8924,
             "longitude": 2.3444,
@@ -104,8 +107,12 @@ async def test_pap_fallback_generation():
     from backend.src.core.use_cases.scan_listings import ScanFilter
 
     adapter = PapAdapter()
-    listings = adapter._generate_fallback_listings(ScanFilter(city="Paris"))
+    listings = adapter._generate_fallback_listings(
+        ScanFilter(city="Lille", postal_codes=("59000",))
+    )
     assert len(listings) >= 2
     for listing in listings:
         assert listing.source == "pap"
         assert listing.is_private_seller is True
+        assert listing.postal_code == "59000"
+        assert listing.department == "59"

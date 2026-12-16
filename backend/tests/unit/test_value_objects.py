@@ -59,7 +59,15 @@ def test_energy_grade():
     assert EnergyGrade.from_string(None) == EnergyGrade.UNKNOWN
 
 
+def test_property_type():
+    assert PropertyType.from_string("appartement") == PropertyType.APARTMENT
+    assert PropertyType.from_string("maison") == PropertyType.HOUSE
+    assert PropertyType.from_string("immeuble") == PropertyType.BUILDING
+    assert PropertyType.from_string("terrain") == PropertyType.LAND
+    assert PropertyType.from_string("parking") == PropertyType.PARKING
+    assert PropertyType.from_string("commercial") == PropertyType.COMMERCIAL
     assert PropertyType.from_string("other") == PropertyType.OTHER
+    assert PropertyType.from_string(None) == PropertyType.OTHER
 
 
 def test_ghg_grade():
@@ -87,4 +95,3 @@ def test_heating_type():
     assert HeatingType.from_string("gaz collectif") == HeatingType.COLLECTIVE_GAS
     assert HeatingType.from_string("électrique") == HeatingType.INDIVIDUAL_ELECTRIC
     assert HeatingType.from_string(None) == HeatingType.UNKNOWN
-

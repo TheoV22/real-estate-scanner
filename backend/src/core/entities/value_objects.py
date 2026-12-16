@@ -17,6 +17,8 @@ class PropertyType(StrEnum):
     HOUSE = "house"
     BUILDING = "building"
     LAND = "land"
+    COMMERCIAL = "commercial"
+    PARKING = "parking"
     OTHER = "other"
 
     @classmethod
@@ -32,6 +34,10 @@ class PropertyType(StrEnum):
             return cls.BUILDING
         if "terrain" in norm or "land" in norm:
             return cls.LAND
+        if "parking" in norm or "garage" in norm or "box" in norm:
+            return cls.PARKING
+        if "commerc" in norm or "local" in norm or "bureau" in norm:
+            return cls.COMMERCIAL
         return cls.OTHER
 
 

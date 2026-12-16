@@ -1,6 +1,7 @@
 import React from "react";
 import { Building2, Download, Radar, RefreshCw } from "lucide-react";
 import { getExcelDownloadUrl } from "../services/api";
+import { LILLE } from "../config/location";
 
 interface NavbarProps {
   onOpenScan: () => void;
@@ -20,10 +21,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenScan, onRefresh, isLoading
             <h1 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
               Real Estate Scanner
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                France
+                {LILLE.city}
               </span>
             </h1>
-            <p className="text-xs text-slate-400">Bien'ici Scanner & Deal Evaluator</p>
+            <p className="text-xs text-slate-400">{LILLE.city} Scanner & Deal Evaluator</p>
           </div>
         </div>
 

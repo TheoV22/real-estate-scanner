@@ -19,7 +19,10 @@ def get_properties_service() -> GetPropertiesUseCase:
 @router.get("", response_model=list[PropertyResponseSchema])
 async def list_properties(
     service: Annotated[GetPropertiesUseCase, Depends(get_properties_service)],
-    city: str | None = Query(None, description="Filter by city name"),
+    city: str | None = Query(None, description="Filter by exact city name"),
+    postal_codes: Annotated[
+        list[str] | None, Query(description="Filter by French postal codes (repeatable)")
+    ] = None,
     min_price: float | None = Query(None, ge=0),
     max_price: float | None = Query(None, ge=0),
     min_surface: float | None = Query(None, ge=0),
@@ -30,6 +33,7 @@ async def list_properties(
     """Retrieve properties with filtering options."""
     entities = await service.list_properties(
         city=city,
+        postal_codes=postal_codes,
         min_price=min_price,
         max_price=max_price,
         min_surface=min_surface,

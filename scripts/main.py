@@ -28,9 +28,16 @@ async def main() -> None:
     evaluator = EvaluateDealUseCase()
     scanner = ScanListingsUseCase(scrapers, repo, evaluator, notifier)
 
-    target_city = "Paris"
-    print(f"[*] Scanning French portals (Bien'ici, PAP, Logic-Immo, SeLoger) in {target_city}...")
-    result = await scanner.execute(ScanFilter(city=target_city, limit=20))
+    target_city = "Lille"
+    target_postal_codes = ("59000", "59800")
+    postal_label = ", ".join(target_postal_codes)
+    print(
+        f"[*] Scanning French portals (Bien'ici, PAP, Logic-Immo, SeLoger)"
+        f" in {target_city} ({postal_label})..."
+    )
+    result = await scanner.execute(
+        ScanFilter(city=target_city, postal_codes=target_postal_codes, limit=20)
+    )
 
     print("\n[+] Scan Complete:")
     print(f"    • Scanned:        {result.scanned_count}")
@@ -39,7 +46,7 @@ async def main() -> None:
     print(f"    • High-Yield:     {result.high_yield_count}")
     print("    • Storage:        data/properties.xlsx\n")
 
-    properties = await repo.list_properties(limit=10)
+    properties = await repo.list_properties(postal_codes=target_postal_codes, limit=10)
     print("Top Standardized Listings in Database:")
     print("-" * 70)
     for p in properties:
@@ -49,7 +56,8 @@ async def main() -> None:
         price_str = f"{p.price.amount:,.0f} € ({p.price_per_sqm} €/m²)"
         seller = "[PAP Direct]" if p.is_private_seller else f"[{p.source.upper()}]"
         reno_str = "🔨 Renov" if p.has_renovation_potential else ""
-        print(f"• {seller:<12} [{p.city}] {p.title[:25]:<25} | {price_str:<22} {val_str} {reno_str}")
+        row = f"• {seller:<12} [{p.city}] {p.title[:25]:<25} | {price_str:<22} {val_str} {reno_str}"
+        print(row)
     print("=" * 70)
 
 

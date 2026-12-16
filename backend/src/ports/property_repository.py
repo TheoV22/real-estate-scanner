@@ -1,5 +1,6 @@
 """Port protocol for property persistence."""
 
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from backend.src.core.entities.property import PropertyEntity
@@ -20,6 +21,7 @@ class PropertyRepositoryPort(Protocol):
     async def list_properties(
         self,
         city: str | None = None,
+        postal_codes: Sequence[str] | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,

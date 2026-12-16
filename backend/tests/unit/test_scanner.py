@@ -88,3 +88,51 @@ async def test_scan_listings_deduplicates_and_saves_and_notifies():
     assert len(repo.saved_properties) == 1
     assert repo.saved_properties[0].external_id == "ext-new-2"
     assert len(notifier.alerts) >= 1
+
+
+class RecordingListingSource:
+    """Records the criteria each source call receives."""
+
+    def __init__(self) -> None:
+        self.received_filters: list[ScanFilter] = []
+
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        self.received_filters.append(scan_filter)
+        return []
+
+
+def test_scan_filter_normalizes_and_deduplicates_location_inputs():
+    criteria = ScanFilter(city="  Lille  ", postal_codes=(" 59000 ", "59000", "59800", ""))
+
+    assert criteria.city == "Lille"
+    assert criteria.postal_codes == ("59000", "59800")
+
+
+@pytest.mark.asyncio
+async def test_scan_expands_postal_codes_into_one_fetch_per_code():
+    source = RecordingListingSource()
+    scanner = ScanListingsUseCase(
+        listing_sources=[source],
+        repository=MockPropertyRepositoryPort(),
+        evaluator=EvaluateDealUseCase(),
+    )
+
+    await scanner.execute(ScanFilter(city="Lille", postal_codes=("59000", "59800")))
+
+    assert [f.postal_codes for f in source.received_filters] == [("59000",), ("59800",)]
+    assert all(f.city == "Lille" for f in source.received_filters)
+
+
+@pytest.mark.asyncio
+async def test_scan_without_postal_codes_fetches_once():
+    source = RecordingListingSource()
+    scanner = ScanListingsUseCase(
+        listing_sources=[source],
+        repository=MockPropertyRepositoryPort(),
+        evaluator=EvaluateDealUseCase(),
+    )
+
+    await scanner.execute(ScanFilter(city="Lyon"))
+
+    assert len(source.received_filters) == 1
+    assert source.received_filters[0].postal_codes == ()

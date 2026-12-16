@@ -1,5 +1,6 @@
 """Excel storage adapter implementing PropertyRepositoryPort."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,12 @@ EXCEL_COLUMNS = [
     "created_at",
     "description",
 ]
+
+
+def _normalize_postal_code(value: str | None) -> str:
+    """Reduce a French postal code to its first five digits, tolerating suffixed values."""
+    digits = "".join(char for char in (value or "") if char.isdigit())
+    return digits[:5]
 
 
 class ExcelPropertyRepository:
@@ -111,6 +118,7 @@ class ExcelPropertyRepository:
     async def list_properties(
         self,
         city: str | None = None,
+        postal_codes: Sequence[str] | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,
@@ -122,7 +130,9 @@ class ExcelPropertyRepository:
         filtered = [
             p
             for p in all_props
-            if self._matches_filter(p, city, min_price, max_price, min_surface, deal_score)
+            if self._matches_filter(
+                p, city, postal_codes, min_price, max_price, min_surface, deal_score
+            )
         ]
         return filtered[offset : offset + limit]
 
@@ -137,13 +147,18 @@ class ExcelPropertyRepository:
         self,
         p: PropertyEntity,
         city: str | None,
+        postal_codes: Sequence[str] | None,
         min_price: float | None,
         max_price: float | None,
         min_surface: float | None,
         deal_score: str | None,
     ) -> bool:
-        if city and city.lower() not in p.city.lower():
+        if city and city.strip().lower() != p.city.strip().lower():
             return False
+        if postal_codes:
+            requested = {_normalize_postal_code(code) for code in postal_codes} - {""}
+            if requested and _normalize_postal_code(p.postal_code) not in requested:
+                return False
         if min_price and p.price.amount < min_price:
             return False
         if max_price and p.price.amount > max_price:
@@ -318,11 +333,7 @@ class ExcelPropertyRepository:
             disc_idx = col_map.get("discount_pct", 27 if len(row) > 25 else 15)
             score_idx = col_map.get("deal_score", 28 if len(row) > 25 else 16)
 
-            if (
-                m_price_idx < len(row)
-                and row[m_price_idx] != ""
-                and row[m_price_idx] is not None
-            ):
+            if m_price_idx < len(row) and row[m_price_idx] != "" and row[m_price_idx] is not None:
                 return ValuationEntity(
                     estimated_market_price_per_sqm=float(row[m_price_idx]),
                     estimated_gross_yield=(
@@ -331,9 +342,7 @@ class ExcelPropertyRepository:
                         else 0.0
                     ),
                     discount_percentage=(
-                        float(row[disc_idx])
-                        if disc_idx < len(row) and row[disc_idx] != ""
-                        else 0.0
+                        float(row[disc_idx]) if disc_idx < len(row) and row[disc_idx] != "" else 0.0
                     ),
                     deal_score=(
                         DealScore(str(row[score_idx]))

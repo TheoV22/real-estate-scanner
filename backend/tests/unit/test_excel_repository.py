@@ -90,3 +90,49 @@ async def test_excel_repository_save_and_retrieve(temp_excel_path: Path):
     assert fetched is not None
     assert fetched.external_id == "bienici-111"
     assert fetched.price.amount == 500000.0
+
+
+def _location_property(external_id: str, city: str, postal_code: str) -> PropertyEntity:
+    return PropertyEntity(
+        id=f"id-{external_id}",
+        source="bienici",
+        external_id=external_id,
+        title=f"Listing {external_id}",
+        property_type=PropertyType.APARTMENT,
+        price=Price(250000.0),
+        surface=SurfaceArea(60.0),
+        city=city,
+        postal_code=postal_code,
+        url=f"https://example.com/{external_id}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_properties_filters_by_postal_codes(temp_excel_path: Path):
+    repo = ExcelPropertyRepository(file_path=temp_excel_path)
+    await repo.save_properties(
+        [
+            _location_property("lille-59000", "Lille", "59000"),
+            _location_property("lille-59800", "Lille", "59800"),
+            _location_property("marquette", "Marquette-Lez-Lille", "59520"),
+        ]
+    )
+
+    results = await repo.list_properties(postal_codes=["59000", "59800"])
+
+    assert {p.external_id for p in results} == {"lille-59000", "lille-59800"}
+
+
+@pytest.mark.asyncio
+async def test_list_properties_city_filter_is_exact(temp_excel_path: Path):
+    repo = ExcelPropertyRepository(file_path=temp_excel_path)
+    await repo.save_properties(
+        [
+            _location_property("lille", "Lille", "59000"),
+            _location_property("marquette", "Marquette-Lez-Lille", "59520"),
+        ]
+    )
+
+    results = await repo.list_properties(city="lille")
+
+    assert [p.external_id for p in results] == ["lille"]

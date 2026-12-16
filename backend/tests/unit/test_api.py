@@ -7,9 +7,11 @@ from backend.src.adapters.api.main import create_app
 from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
 from backend.src.adapters.scrapers.bienici import BienIciAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
+from backend.src.core.entities.property import PropertyEntity
+from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
-from backend.src.core.use_cases.scan_listings import ScanListingsUseCase
+from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
 
 @pytest.fixture
@@ -71,3 +73,61 @@ def test_trigger_scan_and_fetch_properties(client: TestClient):
     assert len(properties) >= 1
     assert "valuation" in properties[0]
     assert "price_per_sqm" in properties[0]
+
+
+class _LocationEchoSource:
+    """Network-free source returning one listing per requested postal code."""
+
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        city = scan_filter.city or "Unknown"
+        codes = scan_filter.postal_codes or ("00000",)
+        return [
+            PropertyEntity(
+                id=f"echo-{code}",
+                source="fake",
+                external_id=f"echo-{code}",
+                title=f"Listing {city} {code}",
+                property_type=PropertyType.APARTMENT,
+                price=Price(200000.0),
+                surface=SurfaceArea(50.0),
+                city=city,
+                postal_code=code,
+                url=f"https://example.com/{code}",
+            )
+            for code in codes
+        ]
+
+
+def test_scan_lille_and_filter_properties_by_postal_codes(tmp_path: Path):
+    repo = ExcelPropertyRepository(file_path=tmp_path / "lille_api.xlsx")
+    scanner = ScanListingsUseCase([_LocationEchoSource()], repo, EvaluateDealUseCase())
+    app = create_app(
+        repository=repo,
+        scanner_use_case=scanner,
+        get_properties_use_case=GetPropertiesUseCase(repo),
+    )
+    client = TestClient(app)
+
+    scan_resp = client.post(
+        "/api/scan",
+        json={"city": "Lille", "postal_codes": ["59000", "59800"], "limit": 10},
+    )
+    assert scan_resp.status_code == 200
+    assert scan_resp.json()["new_count"] == 2
+
+    both = client.get(
+        "/api/properties",
+        params=[("postal_codes", "59000"), ("postal_codes", "59800")],
+    )
+    assert both.status_code == 200
+    assert {p["postal_code"] for p in both.json()} == {"59000", "59800"}
+
+    only_59000 = client.get("/api/properties", params={"postal_codes": "59000"})
+    assert only_59000.status_code == 200
+    assert [p["postal_code"] for p in only_59000.json()] == ["59000"]
+
+
+def test_scan_rejects_malformed_postal_code(client: TestClient):
+    response = client.post("/api/scan", json={"city": "Lille", "postal_codes": ["59"]})
+
+    assert response.status_code == 422

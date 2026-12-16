@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { X, Radar, Loader2, Sparkles, MapPin } from "lucide-react";
 import { ScanRequest, ScanResponse } from "../types/property";
+import { LILLE, LILLE_POSTAL_LABEL } from "../config/location";
 
 interface ScanModalProps {
   isOpen: boolean;
@@ -9,7 +10,6 @@ interface ScanModalProps {
 }
 
 export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan }) => {
-  const [city, setCity] = useState("Paris");
   const [maxPrice, setMaxPrice] = useState("450000");
   const [minSurface, setMinSurface] = useState("30");
   const [limit, setLimit] = useState("30");
@@ -24,7 +24,8 @@ export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan })
     setLastResult(null);
     try {
       const res = await onScan({
-        city,
+        city: LILLE.city,
+        postal_codes: LILLE.postalCodes,
         max_price: maxPrice ? Number(maxPrice) : undefined,
         min_surface: minSurface ? Number(minSurface) : undefined,
         limit: limit ? Number(limit) : 30,
@@ -47,7 +48,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan })
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-900">Scan Portal</h3>
-              <p className="text-xs text-slate-500">Live extraction from Bien'ici France</p>
+              <p className="text-xs text-slate-500">Live extraction from French portals</p>
             </div>
           </div>
           <button
@@ -60,17 +61,12 @@ export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan })
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Target City / Department</label>
-            <div className="relative">
-              <input
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                required
-                placeholder="e.g. Paris, Lyon, Bordeaux, Marseille..."
-                className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none"
-              />
-              <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Target Location</label>
+            <div className="flex items-center gap-2 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+              <MapPin className="w-4 h-4 text-blue-500" />
+              <span className="font-semibold text-slate-800">{LILLE.city}</span>
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-500">{LILLE_POSTAL_LABEL}</span>
             </div>
           </div>
 
@@ -137,7 +133,7 @@ export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan })
               {isScanning ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Scanning Bien'ici...</span>
+                  <span>Scanning {LILLE.city}...</span>
                 </>
               ) : (
                 <>

@@ -16,6 +16,7 @@ from backend.src.adapters.storage.excel_repository import ExcelPropertyRepositor
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
 from backend.src.core.use_cases.scan_listings import ScanListingsUseCase
+from backend.src.ports.listing_source import ListingSourcePort
 
 
 def create_app(
@@ -43,7 +44,7 @@ def create_app(
     eval_uc = evaluator or EvaluateDealUseCase()
     get_uc = get_properties_use_case or GetPropertiesUseCase(repo)
     if not scanner_use_case:
-        scrapers = [
+        scrapers: list[ListingSourcePort] = [
             BienIciAdapter(),
             PapAdapter(),
             LogicImmoAdapter(),

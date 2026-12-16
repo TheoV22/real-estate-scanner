@@ -34,8 +34,8 @@ export interface Property {
 }
 
 export interface ScanRequest {
-  city: string;
-  postal_code?: string;
+  city?: string;
+  postal_codes?: string[];
   min_price?: number;
   max_price?: number;
   min_surface?: number;

@@ -11,6 +11,7 @@ from backend.src.adapters.scrapers.normalization import (
     extract_district,
     extract_features,
     first_not_none,
+    resolve_fallback_location,
     safe_float,
     safe_int,
 )
@@ -190,8 +191,7 @@ class SeLogerAdapter:
 
     def _generate_fallback_listings(self, criteria: ScanFilter) -> list[PropertyEntity]:
         """Mock listings from SeLoger when offline or rate-limited."""
-        city = criteria.city or "Paris"
-        p_code = "75017" if city.lower() == "paris" else "69006"
+        city, p_code = resolve_fallback_location(criteria.city, criteria.postal_codes)
         return [
             PropertyEntity(
                 id="seloger-mock-1",
@@ -220,7 +220,9 @@ class SeLogerAdapter:
                 ghg_emission=16.0,
                 has_cellar=True,
                 features=["cellar", "elevator"],
-                description="Beau 2 pièces lumineux au calme sur cour, ascenseur et cave saine en sous-sol.",
+                description=(
+                    "Beau 2 pièces lumineux au calme sur cour, ascenseur et cave saine en sous-sol."
+                ),
                 url="https://www.seloger.com/annonces/achat/sl-301.htm",
             ),
             PropertyEntity(
@@ -245,7 +247,10 @@ class SeLogerAdapter:
                 ghg_grade=GHGGrade.G,
                 ghg_emission=95.0,
                 features=["renovation_potential"],
-                description="Plateau brut à aménager entièrement, gros potentiel investisseur ou déficit foncier. Idéal colocation.",
+                description=(
+                    "Plateau brut à aménager entièrement, gros potentiel investisseur "
+                    "ou déficit foncier. Idéal colocation."
+                ),
                 url="https://www.seloger.com/annonces/achat/sl-302.htm",
             ),
         ]

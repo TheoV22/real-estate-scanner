@@ -1,6 +1,7 @@
 import React from "react";
 import { X, ExternalLink, MapPin, Building, TrendingUp } from "lucide-react";
 import { Property } from "../types/property";
+import { LILLE } from "../config/location";
 
 interface PropertyDetailModalProps {
   property: Property | null;
@@ -75,7 +76,7 @@ export const PropertyDetailModal: React.FC<PropertyDetailModalProps> = ({ proper
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
                 <div>
-                  <span className="text-xs text-slate-500 block">City Benchmark Price</span>
+                  <span className="text-xs text-slate-500 block">{LILLE.city} Benchmark Price</span>
                   <span className="font-semibold text-slate-800">{valuation.estimated_market_price_per_sqm.toLocaleString()} €/m²</span>
                 </div>
                 <div>

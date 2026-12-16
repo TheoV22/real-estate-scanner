@@ -90,12 +90,17 @@ async def test_seloger_parse_raw_ads():
     assert p2.has_parking is True
     assert p2.department == "44"
 
+
 @pytest.mark.asyncio
 async def test_seloger_fallback_generation():
     from backend.src.core.use_cases.scan_listings import ScanFilter
 
     adapter = SeLogerAdapter()
-    listings = adapter._generate_fallback_listings(ScanFilter(city="Paris"))
+    listings = adapter._generate_fallback_listings(
+        ScanFilter(city="Lille", postal_codes=("59800",))
+    )
     assert len(listings) >= 2
     for listing in listings:
         assert listing.source == "seloger"
+        assert listing.postal_code == "59800"
+        assert listing.department == "59"

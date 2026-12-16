@@ -1,21 +1,52 @@
-# ADR-XXXX: [Title of Architectural Decision]
+# ADR-XXXX — <Short Decision Title>
 
-- **Status**: [Proposed | Accepted | Deprecated | Superseded]
+> Copy this file to `docs/adr/XXXX-kebab-title.md` using the next sequential number.
+> Keep it short, factual, and linked to the code/tests that enforce it.
+
+- **Status**: Proposed | Accepted | Deprecated | Superseded by ADR-YYYY
 - **Date**: YYYY-MM-DD
-- **Author**: [AI Pair Programmer / Tech Lead]
+- **Deciders**: <names/roles>
+- **Related**: <issue/PR/ADR links>
 
-## Context & Problem Statement
-[Describe the problem, requirements, constraints, and technological context.]
+---
+
+## Context
+
+What problem, constraint, or requirement forces a decision? Include the relevant forces:
+architecture boundaries, performance, operability, team constraints, dependencies, and risks.
 
 ## Decision
-[Explain the chosen solution, architectural pattern, library, or protocol.]
 
-## Rationale & Alternatives Considered
-- **Alternative A**: [Pros / Cons]
-- **Alternative B**: [Pros / Cons]
-- **Chosen Option Rationale**: [Why this option satisfies our KISS, performance, and scalability goals.]
+What was chosen? Describe the design precisely enough that another agent can implement it:
+- Layer(s) affected and file locations.
+- New ports/adapters, dependencies, or configuration.
+- Migration/compatibility impact.
+- How errors and failure modes are handled.
 
-## Consequences & TAD Invariants
-- **Positive**: [What becomes easier or more maintainable]
-- **Negative / Trade-offs**: [What constraints or operational complexity is introduced]
-- **Test Anchoring**: [Which test suite in `backend/tests/` validates compliance with this ADR]
+## Alternatives Considered
+
+| Alternative | Why rejected |
+| :--- | :--- |
+| <option A> | <reason> |
+| <option B> | <reason> |
+
+## Consequences
+
+**Positive**
+- <benefit>
+
+**Negative / trade-offs**
+- <cost, risk, operational burden>
+
+**Enforcement**
+- Architectural guard: `backend/tests/unit/test_architecture_boundary.py`
+- Behavioral tests: `<path>::<test_name>`
+- Documentation updated: `<paths>`
+
+## Rollout / Migration
+
+Steps to adopt safely (feature flag, backfill, dual-write, deprecation window), and the rollback plan.
+
+## References
+
+- <links to docs, specs, upstream documentation>

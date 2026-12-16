@@ -87,7 +87,11 @@ async def test_logic_immo_fallback_generation():
     from backend.src.core.use_cases.scan_listings import ScanFilter
 
     adapter = LogicImmoAdapter()
-    listings = adapter._generate_fallback_listings(ScanFilter(city="Paris"))
+    listings = adapter._generate_fallback_listings(
+        ScanFilter(city="Lille", postal_codes=("59800",))
+    )
     assert len(listings) >= 2
     for listing in listings:
         assert listing.source == "logic_immo"
+        assert listing.postal_code == "59800"
+        assert listing.department == "59"

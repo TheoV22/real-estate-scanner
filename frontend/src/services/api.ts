@@ -1,9 +1,12 @@
 import { Property, ScanRequest, ScanResponse } from "../types/property";
 
-const API_BASE = "http://localhost:8000/api";
+// Relative by default so the Vite dev proxy (`/api` → :8000) is used. Override with
+// VITE_API_BASE_URL when the API is served from another origin.
+const API_BASE: string = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 export async function fetchProperties(params?: {
   city?: string;
+  postal_codes?: string[];
   min_price?: number;
   max_price?: number;
   min_surface?: number;
@@ -12,6 +15,9 @@ export async function fetchProperties(params?: {
 }): Promise<Property[]> {
   const query = new URLSearchParams();
   if (params?.city) query.append("city", params.city);
+  for (const code of params?.postal_codes ?? []) {
+    query.append("postal_codes", code);
+  }
   if (params?.min_price) query.append("min_price", params.min_price.toString());
   if (params?.max_price) query.append("max_price", params.max_price.toString());
   if (params?.min_surface) query.append("min_surface", params.min_surface.toString());

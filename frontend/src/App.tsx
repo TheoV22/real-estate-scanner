@@ -7,6 +7,7 @@ import { PropertyDetailModal } from "./components/PropertyDetailModal";
 import { ScanModal } from "./components/ScanModal";
 import { Property, ScanRequest, ScanResponse } from "./types/property";
 import { fetchProperties, triggerScan } from "./services/api";
+import { LILLE, LILLE_POSTAL_LABEL } from "./config/location";
 import { AlertCircle, Building2, Loader2, Sparkles } from "lucide-react";
 
 export function App() {
@@ -17,7 +18,6 @@ export function App() {
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
 
   // Filters state
-  const [city, setCity] = useState("");
   const [dealScore, setDealScore] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [minSurface, setMinSurface] = useState("");
@@ -27,14 +27,14 @@ export function App() {
     setError(null);
     try {
       const data = await fetchProperties({
-        city: city || undefined,
+        postal_codes: LILLE.postalCodes,
         deal_score: dealScore || undefined,
         max_price: maxPrice ? Number(maxPrice) : undefined,
         min_surface: minSurface ? Number(minSurface) : undefined,
       });
       setProperties(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load properties");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load properties");
     } finally {
       setIsLoading(false);
     }
@@ -42,15 +42,15 @@ export function App() {
 
   useEffect(() => {
     loadProperties();
-  }, [city, dealScore, maxPrice, minSurface]);
+  }, [dealScore, maxPrice, minSurface]);
 
   const handleScan = async (request: ScanRequest): Promise<ScanResponse | void> => {
     try {
       const res = await triggerScan(request);
       await loadProperties();
       return res;
-    } catch (err: any) {
-      setError(err.message || "Scan failed");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Scan failed");
     }
   };
 
@@ -66,8 +66,6 @@ export function App() {
         <MetricsOverview properties={properties} />
 
         <FilterBar
-          city={city}
-          setCity={setCity}
           dealScore={dealScore}
           setDealScore={setDealScore}
           maxPrice={maxPrice}
@@ -99,9 +97,10 @@ export function App() {
             <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <Building2 className="w-8 h-8" />
             </div>
-            <h3 className="text-lg font-bold text-slate-800 mb-1">No listings found</h3>
+            <h3 className="text-lg font-bold text-slate-800 mb-1">No {LILLE.city} listings found</h3>
             <p className="text-sm text-slate-500 mb-6">
-              Launch a live scan to extract properties from Bien'ici or adjust your filter criteria.
+              Launch a scan of {LILLE.city} ({LILLE_POSTAL_LABEL}) to extract properties from French
+              portals, or adjust your filter criteria.
             </p>
             <button
               onClick={() => setIsScanModalOpen(true)}
@@ -125,7 +124,7 @@ export function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200/80 py-6 text-center text-xs text-slate-400">
-        <p>Real Estate Scanner — Hexagonal Architecture & TAD Living Documentation</p>
+        <p>{LILLE.city} Real Estate Scanner — Hexagonal Architecture & TAD Living Documentation</p>
       </footer>
 
       <ScanModal

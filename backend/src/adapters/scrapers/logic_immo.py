@@ -10,6 +10,7 @@ from backend.src.adapters.scrapers.normalization import (
     extract_department,
     extract_district,
     extract_features,
+    resolve_fallback_location,
     safe_float,
     safe_int,
 )
@@ -182,8 +183,7 @@ class LogicImmoAdapter:
 
     def _generate_fallback_listings(self, criteria: ScanFilter) -> list[PropertyEntity]:
         """Mock listings from Logic-Immo agency inventory when offline."""
-        city = criteria.city or "Paris"
-        p_code = "75011" if city.lower() == "paris" else "69003"
+        city, p_code = resolve_fallback_location(criteria.city, criteria.postal_codes)
         return [
             PropertyEntity(
                 id="logicimmo-mock-1",
@@ -212,7 +212,10 @@ class LogicImmoAdapter:
                 ghg_grade=GHGGrade.C,
                 ghg_emission=15.0,
                 features=["balcony", "elevator"],
-                description="Dans résidence sécurisée de bon standing, bel appartement traversant avec ascenseur et balcon.",
+                description=(
+                    "Dans résidence sécurisée de bon standing, "
+                    "bel appartement traversant avec ascenseur et balcon."
+                ),
                 url="https://www.logic-immo.com/detail-vente/li-201.htm",
             ),
             PropertyEntity(
@@ -235,7 +238,10 @@ class LogicImmoAdapter:
                 ghg_grade=GHGGrade.D,
                 ghg_emission=32.0,
                 features=["renovation_potential"],
-                description="Immeuble de rapport plein centre, 6 appartements loués, gros potentiel investisseur, bonne rentabilité.",
+                description=(
+                    "Immeuble de rapport plein centre, 6 appartements loués, "
+                    "gros potentiel investisseur, bonne rentabilité."
+                ),
                 url="https://www.logic-immo.com/detail-vente/li-202.htm",
             ),
         ]

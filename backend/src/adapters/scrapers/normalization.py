@@ -3,6 +3,11 @@
 import re
 from typing import Any
 
+# Dev-only sample location used by offline mock fallbacks when the caller provides no
+# city or postal code. Real scans always derive location from the ScanFilter.
+FALLBACK_CITY = "Lille"
+FALLBACK_POSTAL_CODE = "59000"
+
 RENOVATION_KEYWORDS = [
     "à rénover",
     "a renover",
@@ -21,6 +26,31 @@ RENOVATION_KEYWORDS = [
     "idéal investisseur",
     "ideal investisseur",
     "travaux nécessaires",
+    "travaux de rénovation",
+    "travaux de renovation",
+    "rénovation à prévoir",
+    "renovation a prevoir",
+    "travaux",
+    "rénovation",
+    "renovation",
+]
+
+INVESTMENT_KEYWORDS = [
+    "immeuble de rapport",
+    "immeuble",
+    "rentabilité",
+    "rendement",
+    "idéal investisseur",
+    "ideal investisseur",
+    "colocation",
+    "déficit foncier",
+    "lmnp",
+    "pinel",
+    "plateau",
+    "division",
+    "plus-value",
+    "cashflow",
+    "cash-flow",
 ]
 
 
@@ -31,6 +61,20 @@ def clean_html_text(text: str | None) -> str:
     clean = re.sub(r"<[^>]+>", " ", text)
     clean = re.sub(r"\s+", " ", clean)
     return clean.strip()
+
+
+def first_postal_code(postal_codes: tuple[str, ...]) -> str | None:
+    """Return the first requested postal code, or None when none was provided."""
+    return postal_codes[0] if postal_codes else None
+
+
+def resolve_fallback_location(city: str | None, postal_codes: tuple[str, ...]) -> tuple[str, str]:
+    """Resolve the location used by offline mock listings.
+
+    Prefers the caller's location so mocks stay consistent with the scan request,
+    falling back to the documented sample area when no location is supplied.
+    """
+    return city or FALLBACK_CITY, first_postal_code(postal_codes) or FALLBACK_POSTAL_CODE
 
 
 def extract_department(postal_code: str | None) -> str | None:
@@ -105,7 +149,7 @@ def extract_features(
     if is_furnished is True or "meublé" in desc_lower or "meuble" in desc_lower:
         features.append("furnished")
 
-    return sorted(list(set(features)))
+    return sorted(set(features))
 
 
 def safe_float(val: Any) -> float | None:
@@ -144,3 +188,55 @@ def first_not_none(*values: Any) -> Any:
         if v is not None:
             return v
     return None
+
+
+def detect_investment_keywords(text: str) -> list[str]:
+    """Extract list of detected investment opportunity keywords."""
+    lower = text.lower()
+    return [kw for kw in INVESTMENT_KEYWORDS if kw in lower]
+
+
+def standardize_city(city: str | None) -> str:
+    """Clean and standardize French city names."""
+    if not city:
+        return "France"
+    cleaned = clean_html_text(city)
+    cleaned = re.sub(r"-\s*\d+.*Arrondissement.*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*\(?\d{5}\)?", "", cleaned).strip()
+    return cleaned.title() if cleaned else "France"
+
+
+def standardize_postal_code(postal_code: str | None) -> str:
+    """Extract and standardize 5-digit French postal code."""
+    if not postal_code:
+        return ""
+    digits = re.sub(r"[^\d]", "", postal_code)
+    return digits[:5] if len(digits) >= 5 else digits
+
+
+def extract_coprop_details(text: str) -> dict[str, Any]:
+    """Extract co-ownership details (lots count, charges, procedure) from description text."""
+    lower = text.lower()
+    lots_match = re.search(r"(\d+)\s*lots", lower)
+    lots_count = int(lots_match.group(1)) if lots_match else None
+
+    charges_match = re.search(
+        r"charges\s*(?:annuelles|de copropriété)?\s*(?:de|:)?\s*(\d+(?:[.,]\d+)?)\s*€", lower
+    )
+    annual_charges = safe_float(charges_match.group(1)) if charges_match else None
+
+    has_proc = None
+    if "pas de procédure" in lower or "aucune procédure" in lower or "sans procédure" in lower:
+        has_proc = False
+    elif "procédure en cours" in lower:
+        has_proc = True
+
+    is_coprop = bool(
+        lots_count or annual_charges or "copropriété" in lower or "copropriete" in lower
+    )
+    return {
+        "is_coprop": is_coprop if is_coprop else None,
+        "coprop_lots_count": lots_count,
+        "coprop_annual_charges": annual_charges,
+        "coprop_has_procedure": has_proc,
+    }
