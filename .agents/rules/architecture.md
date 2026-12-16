@@ -77,13 +77,13 @@ graph TD
 - Use `typing.Protocol` with `@runtime_checkable`; methods are `async` when the implementation does
   I/O.
 - Ports may import core entities for signatures. They must not import adapters.
-- Avoid `object` for domain parameters. `ListingSourcePort.fetch_listings(scan_filter: object)` is a
-  known weak spot; when touching it, introduce a typed query DTO in `core/` instead of widening it.
+- Avoid `object` for domain parameters. `ListingSourcePort.fetch_listings(scan_filter: ScanFilter)`
+  uses the core `ScanFilter` (imported under `TYPE_CHECKING` to avoid a runtime cycle).
 - Adding/removing a port method requires updating **all** adapters and their tests in the same change.
 
 | Port | Responsibility | Implementations |
 | :--- | :--- | :--- |
-| `ListingSourcePort` | Fetch + normalize listings | `BienIciAdapter`, `PapAdapter`, `LogicImmoAdapter`, `SeLogerAdapter` |
+| `ListingSourcePort` | Fetch + normalize listings | `BienIciAdapter`, `ParuVenduAdapter`, `NotairesAdapter` |
 | `PropertyRepositoryPort` | Dedup, persist, query properties | `ExcelPropertyRepository` |
 | `NotificationPort` | Publish attractive-deal alerts | `InMemoryNotificationAdapter` |
 

@@ -10,6 +10,16 @@ from backend.src.core.errors import (
 )
 
 
+def normalize_postal_code(value: str | None) -> str:
+    """Reduce a French postal code to its first five digits.
+
+    Portals frequently return suffixed or decorated values (``"59000 Lille"``,
+    ``"59000.0"``). Domain scoping always compares the canonical five digits.
+    """
+    digits = "".join(char for char in (value or "") if char.isdigit())
+    return digits[:5]
+
+
 class PropertyType(StrEnum):
     """Supported real estate property types."""
 
@@ -26,6 +36,10 @@ class PropertyType(StrEnum):
         if not value:
             return cls.OTHER
         norm = value.strip().lower()
+        try:
+            return cls(norm)
+        except ValueError:
+            pass
         if "app" in norm or "flat" in norm:
             return cls.APARTMENT
         if "maison" in norm or "house" in norm or "villa" in norm:

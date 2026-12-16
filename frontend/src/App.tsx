@@ -44,13 +44,15 @@ export function App() {
     loadProperties();
   }, [dealScore, maxPrice, minSurface]);
 
-  const handleScan = async (request: ScanRequest): Promise<ScanResponse | void> => {
+  const handleScan = async (request: ScanRequest): Promise<ScanResponse> => {
     try {
       const res = await triggerScan(request);
       await loadProperties();
       return res;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Scan failed");
+      const message = err instanceof Error ? err.message : "Scan failed";
+      setError(message);
+      throw new Error(message);
     }
   };
 

@@ -24,7 +24,7 @@ graph LR
     UI --> API["FastAPI API (:8000)"]
     CLI --> Core["Domain / Use Cases"]
     API --> Core
-    Core --> Portals["French Portals<br/>Bien'ici, PAP, Logic-Immo, SeLoger"]
+    Core --> Portals["French Portals<br/>Bien'ici, ParuVendu, Notaires"]
     Core --> Store["Excel Workbook<br/>data/properties.xlsx"]
     Core --> Alerts["In-Memory Deal Alerts"]
 ```
@@ -92,6 +92,19 @@ graph TD
 
 Dependency direction is strictly inward. `backend/tests/unit/test_architecture_boundary.py`
 enforces core purity.
+
+---
+
+### Portal adapters
+
+| Adapter | Source | Live contract | Notes |
+| :--- | :--- | :--- | :--- |
+| `BienIciAdapter` | `bienici` | `suggest.json` → `realEstateAds.json` with `zoneIdsByTypes` | Resolves postal code to a city zone, skips `programme` ads and unsupported `adType` values |
+| `ParuVenduAdapter` | `paruvendu` | Server-rendered list cards at `?lo={postal_code}&p={page}` | HTML parsed with BeautifulSoup; list-only (no detail fetches); department guard + authoritative post-filter |
+| `NotairesAdapter` | `notaires` | `immobilier.notaires.fr` public JSON API | Resolves postal code to localite id, requests `APP,MAI,IMM` sales, skips rows without surface |
+
+All live adapters are wired in both composition roots and raise `ScrapingError` on transport or
+payload failures; `ScanListingsUseCase` logs and skips a failing source.
 
 ---
 
@@ -173,6 +186,7 @@ classDiagram
 | `INV-010` | Core has zero infrastructure imports | boundary test |
 | `INV-015` | Location filters use exact city matching and 5-digit postal-code set membership | `ExcelPropertyRepository._matches_filter` |
 | `INV-016` | A multi-postal-code scan fans out to one fetch per code | `ScanListingsUseCase._location_targets` |
+| `INV-017` | Scans discard listings outside requested postal codes before valuation/persistence; portal failures are logged and skipped, never replaced by mocks | `ScanFilter.matches_postal_code`, `ScanListingsUseCase.execute` |
 
 Full mapping with test paths: `docs/test-matrices/traceability-matrix.md`.
 
@@ -216,8 +230,13 @@ sequenceDiagram
     Scan->>Scan: expand postal codes into one target per code
     loop each location target × source
         Scan->>Sources: fetch_listings(target)
-        Sources-->>Scan: normalized PropertyEntity list
+        alt source failure
+            Sources-->>Scan: ScrapingError (logged and skipped)
+        else source success
+            Sources-->>Scan: normalized PropertyEntity list
+        end
     end
+    Scan->>Scan: discard listings outside requested postal codes
     Scan->>Repo: get_existing_ids()
     Repo-->>Scan: set[external_id]
     loop new listings only
@@ -254,7 +273,10 @@ requires a round-trip test update and an ADR/migration note.
 - `backend/tests/integration/` is empty — add a real vertical slice (scan → Excel → API).
 - No frontend test runner; `npm run build` is the only frontend gate.
 - CORS is permissive for local dev; production must configure allowed origins.
-- `ListingSourcePort.fetch_listings` accepts `object`; introduce a typed query DTO.
+- Portal search contracts are verified for Bien'ici, ParuVendu, and Notaires (see ADR-0003);
+  post-fetch postal filtering remains authoritative and covers any portal-side drift.
+- Copropriété enrichment (occupied lots, charges per lot, annual taxes/procedures from detail
+  pages) is deferred to a separate change; only text-derived copro signals are captured today.
 - No authentication/authorization or rate limiting.
 - Benchmarks are static constants; a market-data adapter would need a new port + ADR.
 - No structured logging/metrics; add them behind adapters when needed.

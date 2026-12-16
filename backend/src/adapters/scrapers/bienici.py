@@ -14,12 +14,9 @@ from backend.src.adapters.scrapers.normalization import (
     extract_department,
     extract_district,
     extract_features,
-    first_not_none,
     first_postal_code,
-    resolve_fallback_location,
     safe_float,
     safe_int,
-    standardize_city,
     standardize_postal_code,
 )
 from backend.src.core.entities.property import PropertyEntity
@@ -34,9 +31,11 @@ from backend.src.core.entities.value_objects import (
     PropertyType,
     SurfaceArea,
 )
+from backend.src.core.errors import DomainError, ScrapingError
 from backend.src.core.use_cases.scan_listings import ScanFilter
 
-BIENICI_API_URL = "https://www.bienici.com/realEstateAds.json"
+BIENICI_SEARCH_URL = "https://www.bienici.com/realEstateAds.json"
+BIENICI_SUGGEST_URL = "https://res.bienici.com/suggest.json"
 DEFAULT_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -44,6 +43,14 @@ DEFAULT_HEADERS = {
     ),
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+}
+MAX_PAGE_SIZE = 100
+SUPPORTED_PROPERTY_TYPES = frozenset({"flat", "house", "building"})
+SUPPORTED_AD_TYPES = frozenset({"buy", "prestige"})
+PROPERTY_TYPE_TO_BIENICI = {
+    PropertyType.APARTMENT: "flat",
+    PropertyType.HOUSE: "house",
+    PropertyType.BUILDING: "building",
 }
 
 
@@ -53,20 +60,146 @@ class BienIciAdapter:
     def __init__(self, timeout: float = 15.0) -> None:
         self._timeout = timeout
 
-    async def fetch_listings(self, scan_filter: object) -> list[PropertyEntity]:
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        """Fetch and normalize live Bien'ici ads, never fabricating listings."""
         criteria = scan_filter if isinstance(scan_filter, ScanFilter) else ScanFilter()
-        params = self._build_filters_param(criteria)
         try:
             async with httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=self._timeout) as client:
-                response = await client.get(BIENICI_API_URL, params=params)
-                if response.status_code != 200:
-                    return self._generate_fallback_listings(criteria)
-                data = response.json()
-                raw_ads = data.get("realEstateAds", [])
-                parsed = self.parse_ads(raw_ads)
-                return parsed if parsed else self._generate_fallback_listings(criteria)
-        except Exception:
-            return self._generate_fallback_listings(criteria)
+                zone_ids = await self._resolve_zone_ids(client, criteria)
+                if not zone_ids:
+                    return []
+                raw_ads = await self._fetch_ads(client, criteria, zone_ids)
+        except ScrapingError:
+            raise
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            raise ScrapingError(f"Bien'ici fetch failed: {exc}") from exc
+        return self.parse_ads(raw_ads)
+
+    async def _resolve_zone_ids(self, client: httpx.AsyncClient, criteria: ScanFilter) -> list[str]:
+        query = first_postal_code(criteria.postal_codes) or criteria.city
+        if not query:
+            return []
+        response = await client.get(BIENICI_SUGGEST_URL, params={"q": query})
+        if response.status_code != 200:
+            raise ScrapingError(f"Bien'ici location lookup returned HTTP {response.status_code}")
+        items = response.json()
+        if not isinstance(items, list):
+            raise ScrapingError("Bien'ici location lookup returned an unexpected payload")
+        return self._select_zone_ids(items, criteria)
+
+    @staticmethod
+    def _select_zone_ids(items: list[Any], criteria: ScanFilter) -> list[str]:
+        postal_code = first_postal_code(criteria.postal_codes)
+        if postal_code:
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "city" and postal_code in (item.get("postalCodes") or []):
+                    zone_ids = item.get("zoneIds") or []
+                    if zone_ids:
+                        return [str(zone) for zone in zone_ids]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if postal_code in (item.get("postalCodes") or []):
+                    zone_ids = item.get("zoneIds") or []
+                    if zone_ids:
+                        return [str(zone) for zone in zone_ids]
+            return []
+
+        wanted = (criteria.city or "").strip().lower()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("name") or "").strip().lower() == wanted and item.get("zoneIds"):
+                return [str(zone) for zone in item["zoneIds"]]
+        for item in items:
+            if isinstance(item, dict) and item.get("type") == "city" and item.get("zoneIds"):
+                return [str(zone) for zone in item["zoneIds"]]
+        return []
+
+    async def _fetch_ads(
+        self, client: httpx.AsyncClient, criteria: ScanFilter, zone_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        page_size = max(1, min(criteria.limit, MAX_PAGE_SIZE))
+        collected: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        offset = 0
+        while len(collected) < criteria.limit:
+            params = self._build_request_params(criteria, zone_ids, size=page_size, offset=offset)
+            response = await client.get(BIENICI_SEARCH_URL, params=params)
+            if response.status_code != 200:
+                raise ScrapingError(f"Bien'ici returned HTTP {response.status_code}")
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ScrapingError("Bien'ici returned an unexpected payload shape")
+            raw_ads = data.get("realEstateAds", [])
+            if not isinstance(raw_ads, list):
+                raise ScrapingError("Bien'ici returned a non-list ads payload")
+            if not raw_ads:
+                break
+            for ad in raw_ads:
+                if not isinstance(ad, dict):
+                    continue
+                ad_id = str(ad.get("id") or "")
+                if not ad_id or ad_id in seen_ids or not self._is_supported_ad(ad):
+                    continue
+                if not criteria.matches_postal_code(ad.get("postalCode")):
+                    continue
+                seen_ids.add(ad_id)
+                collected.append(ad)
+                if len(collected) >= criteria.limit:
+                    break
+            total = safe_int(data.get("total")) or 0
+            offset += page_size
+            if offset >= total:
+                break
+        return collected
+
+    def _build_request_params(
+        self,
+        criteria: ScanFilter,
+        zone_ids: list[str],
+        *,
+        size: int,
+        offset: int,
+    ) -> dict[str, str]:
+        filters: dict[str, Any] = {
+            "size": size,
+            "from": offset,
+            "filterType": "buy",
+            "propertyType": self._resolve_property_types(criteria),
+            "page": 1,
+            "sortBy": "publicationDate",
+            "sortOrder": "desc",
+            "onTheMarket": [True],
+            "zoneIdsByTypes": {"zoneIds": zone_ids},
+        }
+        if criteria.max_price:
+            filters["maxPrice"] = int(criteria.max_price)
+        if criteria.min_price:
+            filters["minPrice"] = int(criteria.min_price)
+        if criteria.min_surface:
+            filters["minArea"] = int(criteria.min_surface)
+        return {
+            "filters": json.dumps(filters, separators=(",", ":")),
+            "extensionType": "extendedIfNoResult",
+        }
+
+    @staticmethod
+    def _resolve_property_types(criteria: ScanFilter) -> list[str]:
+        if criteria.property_type:
+            mapped = PROPERTY_TYPE_TO_BIENICI.get(PropertyType.from_string(criteria.property_type))
+            if mapped:
+                return [mapped]
+        return sorted(SUPPORTED_PROPERTY_TYPES)
+
+    @staticmethod
+    def _is_supported_ad(ad: dict[str, Any]) -> bool:
+        return (
+            ad.get("propertyType") in SUPPORTED_PROPERTY_TYPES
+            and ad.get("adType") in SUPPORTED_AD_TYPES
+        )
 
     def parse_ads(self, raw_ads: list[dict[str, Any]]) -> list[PropertyEntity]:
         properties: list[PropertyEntity] = []
@@ -76,29 +209,6 @@ class BienIciAdapter:
                 properties.append(prop)
         return properties
 
-    def _build_filters_param(self, criteria: ScanFilter) -> dict[str, str]:
-        filters: dict[str, Any] = {
-            "size": criteria.limit,
-            "fromItem": 0,
-            "filterType": "buy",
-            "sortBy": "publicationDate",
-            "sortOrder": "desc",
-        }
-        if criteria.max_price:
-            filters["maxPrice"] = int(criteria.max_price)
-        if criteria.min_price:
-            filters["minPrice"] = int(criteria.min_price)
-        if criteria.min_surface:
-            filters["minArea"] = int(criteria.min_surface)
-        if criteria.city:
-            filters["city"] = criteria.city
-        postal_code = first_postal_code(criteria.postal_codes)
-        if postal_code:
-            filters["postalCode"] = postal_code
-        if criteria.property_type:
-            filters["propertyType"] = criteria.property_type
-        return {"filters": json.dumps(filters)}
-
     def _map_single_ad(self, ad: dict[str, Any]) -> PropertyEntity | None:
         try:
             ext_id = str(ad.get("id", ""))
@@ -107,7 +217,7 @@ class BienIciAdapter:
             if not ext_id or price_val <= 0 or surface_val <= 0:
                 return None
             return self._build_entity_from_ad(ad, ext_id, price_val, surface_val)
-        except Exception:
+        except (ValueError, TypeError, KeyError, DomainError):
             return None
 
     def _build_entity_from_ad(
@@ -115,21 +225,19 @@ class BienIciAdapter:
     ) -> PropertyEntity:
         loc = self._extract_location(ad)
         desc = clean_html_text(str(ad.get("description", "")))
-        title = str(ad.get("title") or f"{ad.get('propertyType', 'Bien').title()} à {loc['city']}")
         prop_type = PropertyType.from_string(ad.get("propertyType"))
+        title = str(ad.get("title") or f"{prop_type.value.title()} à {loc['city']}")
         has_reno = detect_renovation_potential(f"{title} {desc}")
         features, amen = self._extract_amenities(ad, desc, has_reno)
         coprop = self._extract_coprop(ad, f"{title} {desc}")
         invest = self._extract_investment_signals(ad, f"{title} {desc}", prop_type, has_reno)
         contact = self._resolve_contact_type(ad)
-        fin = self._extract_financials(ad, contact, coprop)
-        surfaces = self._extract_surfaces(ad)
+        fin = self._extract_financials(ad, contact)
         layout = self._extract_layout(ad)
         energy = self._extract_energy(ad)
         attrs = {
             **loc,
             **fin,
-            **surfaces,
             **layout,
             **amen,
             **coprop,
@@ -139,25 +247,10 @@ class BienIciAdapter:
             "images": self._extract_images(ad),
             "extra_attributes": {"reference": ad.get("reference"), "id": ext_id},
             "published_at": self._parse_published_date(ad),
-            "construction_year": safe_int(ad.get("buildingConstructionYear")),
+            "construction_year": safe_int(ad.get("yearOfConstruction")),
             "building_condition": self._resolve_condition(ad),
             "raw_property_type": str(ad.get("propertyType", "")),
         }
-        return self._instantiate_entity(
-            ext_id, title, desc, price_val, surface_val, prop_type, contact, attrs
-        )
-
-    def _instantiate_entity(
-        self,
-        ext_id: str,
-        title: str,
-        desc: str,
-        price_val: float,
-        surface_val: float,
-        prop_type: PropertyType,
-        contact: ContactType,
-        attrs: dict[str, Any],
-    ) -> PropertyEntity:
         return PropertyEntity(
             id=f"bienici-{ext_id}",
             source="bienici",
@@ -172,64 +265,51 @@ class BienIciAdapter:
             **attrs,
         )
 
-    def _extract_location(self, ad: dict[str, Any]) -> dict[str, Any]:
-        city = standardize_city(ad.get("city"))
+    @staticmethod
+    def _extract_location(ad: dict[str, Any]) -> dict[str, Any]:
         postal_code = standardize_postal_code(ad.get("postalCode"))
-        dept = extract_department(postal_code)
-        district = extract_district(postal_code)
-        insee = str(ad.get("inseeCode") or ad.get("cityCode") or "") or None
         district_data = ad.get("district")
-        neighborhood = (
-            district_data.get("name")
-            if isinstance(district_data, dict)
-            else str(district_data or ad.get("neighborhood") or "") or None
-        )
+        district = extract_district(postal_code)
+        if isinstance(district_data, dict):
+            neighborhood = district_data.get("name") or district_data.get("libelle")
+            insee = district_data.get("code_insee") or district_data.get("insee_code")
+        else:
+            neighborhood = ad.get("neighborhood")
+            insee = None
         return {
-            "city": city,
+            "city": str(ad.get("city") or "France"),
             "postal_code": postal_code,
-            "department": dept,
+            "department": ad.get("departmentCode") or extract_department(postal_code),
             "district": district,
-            "insee_code": insee,
-            "neighborhood": neighborhood,
+            "insee_code": str(insee) if insee else None,
+            "neighborhood": str(neighborhood) if neighborhood else None,
             "region": ad.get("region"),
-            "coordinates": self._extract_coords(ad),
-            "is_address_exact": bool(ad.get("isAddressExact", False)),
+            "coordinates": BienIciAdapter._extract_coords(ad),
+            "is_address_exact": bool(ad.get("addressKnown", False)),
         }
 
-    def _extract_surfaces(self, ad: dict[str, Any]) -> dict[str, float | None]:
-        carrez = safe_float(
-            ad.get("surfaceAreaCarrez") or ad.get("carrezSurface") or ad.get("surfaceCarrez")
-        )
-        land = safe_float(ad.get("landSurface") or ad.get("surfaceTerrain") or ad.get("landArea"))
-        terrace = safe_float(ad.get("terraceSurface") or ad.get("balconySurface"))
-        garden = safe_float(ad.get("gardenSurface"))
-        return {
-            "carrez_surface": carrez,
-            "land_surface": land,
-            "balcony_terrace_surface": terrace,
-            "garden_surface": garden,
-        }
-
-    def _extract_layout(self, ad: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _extract_layout(ad: dict[str, Any]) -> dict[str, Any]:
         return {
             "rooms": safe_int(ad.get("roomsQuantity")),
             "bedrooms": safe_int(ad.get("bedroomsQuantity")),
-            "bathrooms": safe_int(ad.get("bathroomsQuantity") or ad.get("showerRoomsQuantity")),
-            "toilets": safe_int(ad.get("toiletsQuantity") or ad.get("wcQuantity")),
+            "bathrooms": safe_int(ad.get("bathroomsQuantity")),
+            "toilets": safe_int(ad.get("toiletQuantity")),
             "floor": safe_int(ad.get("floor")),
-            "total_floors": safe_int(ad.get("floorsQuantity")),
-            "exposure": ad.get("exposure") or ad.get("orientation"),
+            "total_floors": safe_int(ad.get("floorQuantity")),
+            "exposure": ad.get("exposure"),
         }
 
+    @staticmethod
     def _extract_amenities(
-        self, ad: dict[str, Any], desc: str, has_reno: bool
+        ad: dict[str, Any], desc: str, has_reno: bool
     ) -> tuple[list[str], dict[str, Any]]:
-        has_elev = first_not_none(ad.get("hasElevator"), ad.get("elevator"))
-        has_balc = first_not_none(ad.get("hasBalcony"), ad.get("balcony"))
-        has_terr = first_not_none(ad.get("hasTerrace"), ad.get("terrace"))
-        has_gard = first_not_none(ad.get("hasGarden"), ad.get("garden"))
-        has_cell = first_not_none(ad.get("hasCellar"), ad.get("cellar"))
-        is_furn = first_not_none(ad.get("isFurnished"), ad.get("furnished"))
+        has_elev = ad.get("hasElevator")
+        has_balc = ad.get("hasBalcony")
+        has_terr = ad.get("hasTerrace")
+        has_gard = ad.get("hasGarden")
+        has_cell = ad.get("hasCellar")
+        is_furn = ad.get("isFurnished")
         park_qty = safe_int(ad.get("parkingPlacesQuantity"))
         has_park = bool(park_qty or ad.get("hasParking"))
         features = extract_features(
@@ -255,250 +335,115 @@ class BienIciAdapter:
         }
         return features, flags
 
-    def _extract_coprop(self, ad: dict[str, Any], text: str) -> dict[str, Any]:
+    @staticmethod
+    def _extract_coprop(ad: dict[str, Any], text: str) -> dict[str, Any]:
+        # Detailed copropriété enrichment (fees, procedure, lots) is a follow-up change.
         text_coprop = extract_coprop_details(text)
-        lots = safe_int(
-            ad.get("condominiumLots")
-            or ad.get("coOwnershipLots")
-            or ad.get("nbLots")
-            or text_coprop.get("coprop_lots_count")
-        )
-        occ_lots = safe_int(ad.get("coOwnershipOccupiedLots") or ad.get("copropOccupiedLotsCount"))
-        annual = safe_float(
-            ad.get("annualCharges")
-            or ad.get("chargesAnnuelles")
-            or text_coprop.get("coprop_annual_charges")
-        )
-        has_proc = first_not_none(
-            ad.get("condominiumProcedure"),
-            ad.get("coOwnershipOngoingProcedure"),
-            text_coprop.get("coprop_has_procedure"),
-        )
-        is_coprop = bool(lots or annual or ad.get("isCondominium") or text_coprop.get("is_coprop"))
-        charges_per_lot = round(annual / lots, 2) if annual and lots and lots > 0 else None
+        is_coprop = ad.get("isInCondominium")
+        if is_coprop is None:
+            is_coprop = text_coprop.get("is_coprop")
         return {
-            "is_coprop": is_coprop if is_coprop else None,
-            "coprop_lots_count": lots,
-            "coprop_occupied_lots_count": occ_lots,
-            "coprop_annual_charges": annual,
-            "coprop_charges_per_lot": charges_per_lot,
-            "coprop_has_procedure": has_proc,
+            "is_coprop": is_coprop,
+            "coprop_lots_count": text_coprop.get("coprop_lots_count"),
+            "coprop_annual_charges": text_coprop.get("coprop_annual_charges"),
+            "coprop_has_procedure": text_coprop.get("coprop_has_procedure"),
         }
 
+    @staticmethod
     def _extract_investment_signals(
-        self, ad: dict[str, Any], text: str, prop_type: PropertyType, has_reno: bool
+        ad: dict[str, Any], text: str, prop_type: PropertyType, has_reno: bool
     ) -> dict[str, Any]:
         lower = text.lower()
-        is_building = (
-            prop_type == PropertyType.BUILDING
-            or "immeuble" in lower
-            or bool(ad.get("isEntireBuilding"))
-        )
-        is_subdiv = any(w in lower for w in ("division", "divisible", "plateau"))
-        keywords = detect_investment_keywords(text)
+        is_building = prop_type == PropertyType.BUILDING or "immeuble" in lower
+        is_subdiv = any(word in lower for word in ("division", "divisible", "plateau"))
         return {
             "has_renovation_potential": has_reno,
             "is_entire_building": is_building,
             "is_subdividable": is_subdiv,
-            "keywords_detected": keywords,
+            "keywords_detected": detect_investment_keywords(text),
         }
 
-    def _extract_financials(
-        self, ad: dict[str, Any], contact_type: ContactType, coprop: dict[str, Any]
-    ) -> dict[str, Any]:
-        charges_monthly = self._extract_charges(ad)
-        prop_tax = safe_float(ad.get("propertyTax") or ad.get("taxeFonciere"))
-        is_pvt = contact_type == ContactType.PRIVATE
-        fees_inc = (
-            False
-            if is_pvt
-            else first_not_none(ad.get("feesIncluded"), ad.get("agencyFeesIncluded"), True)
-        )
-        fee_pct = 0.0 if is_pvt else safe_float(ad.get("agencyFeePercentage"))
+    @staticmethod
+    def _extract_financials(ad: dict[str, Any], contact_type: ContactType) -> dict[str, Any]:
+        fees_charged_to = str(ad.get("feesChargedTo") or "").lower()
+        fees_included: bool | None = None
+        if fees_charged_to in {"purchaser", "acquereur", "acquéreur"}:
+            fees_included = True
+        elif fees_charged_to == "seller":
+            fees_included = False
+        elif contact_type == ContactType.PRIVATE:
+            fees_included = False
         return {
-            "charges_monthly": charges_monthly,
-            "charges_per_lot": coprop.get("coprop_charges_per_lot"),
-            "property_tax_annual": prop_tax,
-            "agency_fees_included": fees_inc,
-            "agency_fee_percentage": fee_pct,
+            "charges_monthly": None,
+            "charges_per_lot": None,
+            "property_tax_annual": safe_float(ad.get("propertyTax")),
+            "agency_fees_included": fees_included,
+            "agency_fee_percentage": safe_float(ad.get("agencyFeePercentage")),
         }
 
-    def _extract_energy(self, ad: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _extract_energy(ad: dict[str, Any]) -> dict[str, Any]:
         return {
             "energy_grade": EnergyGrade.from_string(ad.get("energyClassification")),
             "energy_consumption": safe_float(ad.get("energyValue")),
-            "ghg_grade": GHGGrade.from_string(ad.get("greenhouseGasesClassification")),
-            "ghg_emission": safe_float(ad.get("greenhouseGasesValue")),
+            "ghg_grade": GHGGrade.from_string(ad.get("greenhouseGazClassification")),
+            "ghg_emission": safe_float(ad.get("greenhouseGazValue")),
             "heating_type": HeatingType.from_string(ad.get("heating")),
         }
 
-    def _extract_images(self, ad: dict[str, Any]) -> list[str]:
+    @staticmethod
+    def _extract_images(ad: dict[str, Any]) -> list[str]:
         raw_photos = ad.get("photos", ad.get("images", []))
         images: list[str] = []
-        for p in raw_photos:
-            if isinstance(p, dict) and p.get("url"):
-                images.append(str(p["url"]))
-            elif isinstance(p, str) and p:
-                images.append(p)
+        for photo in raw_photos:
+            if isinstance(photo, dict):
+                url = photo.get("url") or photo.get("url_photo")
+                if url:
+                    images.append(str(url))
+            elif isinstance(photo, str) and photo:
+                images.append(photo)
         return images
 
-    def _parse_published_date(self, ad: dict[str, Any]) -> datetime | None:
+    @staticmethod
+    def _parse_published_date(ad: dict[str, Any]) -> datetime | None:
         raw_date = ad.get("publicationDate") or ad.get("publishedAt") or ad.get("date")
         if not raw_date:
             return None
         try:
-            clean_date = str(raw_date).replace("Z", "+00:00")
-            return datetime.fromisoformat(clean_date)
-        except Exception:
+            return datetime.fromisoformat(str(raw_date).replace("Z", "+00:00"))
+        except ValueError:
             return None
 
-    def _extract_charges(self, ad: dict[str, Any]) -> float | None:
-        monthly = safe_float(ad.get("charges"))
-        if monthly is not None:
-            return round(monthly, 2)
-        annual = safe_float(ad.get("annualCharges"))
-        return round(annual / 12.0, 2) if annual else None
-
-    def _resolve_condition(self, ad: dict[str, Any]) -> BuildingCondition:
-        if ad.get("isNew") is True or ad.get("isRecent") is True:
+    @staticmethod
+    def _resolve_condition(ad: dict[str, Any]) -> BuildingCondition:
+        if ad.get("newProperty") is True or ad.get("isRecent") is True:
             return BuildingCondition.NEW
         return BuildingCondition.UNKNOWN
 
-    def _resolve_contact_type(self, ad: dict[str, Any]) -> ContactType:
-        ctype = str(ad.get("contactType") or ad.get("publisherType") or "").lower()
-        if "particulier" in ctype or "particular" in ctype or "private" in ctype:
+    @staticmethod
+    def _resolve_contact_type(ad: dict[str, Any]) -> ContactType:
+        account_type = str(ad.get("accountType") or "").strip().lower()
+        if account_type in {"private", "particulier", "individual"}:
             return ContactType.PRIVATE
-        if "agency" in ctype or "agence" in ctype or "pro" in ctype:
+        if account_type in {"agency", "mandatary", "network", "developer"}:
             return ContactType.AGENCY
-        return ContactType.from_string(ctype)
+        if ad.get("adCreatedByPro") is False:
+            return ContactType.PRIVATE
+        if ad.get("adCreatedByPro") is True:
+            return ContactType.AGENCY
+        return ContactType.OTHER
 
-    def _extract_coords(self, ad: dict[str, Any]) -> Coordinates | None:
-        lat = safe_float(ad.get("lat"))
-        lng = safe_float(ad.get("lng"))
-        if lat is not None and lng is not None:
-            try:
-                return Coordinates(latitude=lat, longitude=lng)
-            except Exception:
-                return None
-        return None
-
-    def _generate_fallback_listings(self, criteria: ScanFilter) -> list[PropertyEntity]:
-        """Mock listings matching the full standardized contract when offline."""
-        city, p_code = resolve_fallback_location(criteria.city, criteria.postal_codes)
-        dept = extract_department(p_code)
-        return [
-            self._mock_apartment(city, p_code, dept),
-            self._mock_studio(city, p_code, dept),
-            self._mock_building(city, p_code, dept),
-        ]
-
-    def _mock_apartment(self, city: str, p_code: str, dept: str | None) -> PropertyEntity:
-        return PropertyEntity(
-            id="bienici-mock-1",
-            source="bienici",
-            external_id="mock-1",
-            title=f"Appartement 2 pièces à rénover {city} centre",
-            property_type=PropertyType.APARTMENT,
-            price=Price(195000.0),
-            surface=SurfaceArea(42.0),
-            carrez_surface=41.5,
-            city=city,
-            postal_code=p_code,
-            department=dept,
-            district=extract_district(p_code),
-            rooms=2,
-            bedrooms=1,
-            bathrooms=1,
-            floor=2,
-            has_elevator=False,
-            charges_monthly=95.0,
-            property_tax_annual=650.0,
-            contact_type=ContactType.AGENCY,
-            is_coprop=True,
-            coprop_lots_count=12,
-            coprop_annual_charges=1140.0,
-            coprop_charges_per_lot=95.0,
-            coprop_has_procedure=False,
-            energy_grade=EnergyGrade.E,
-            energy_consumption=280.0,
-            ghg_grade=GHGGrade.B,
-            ghg_emission=9.0,
-            has_renovation_potential=True,
-            has_cellar=True,
-            features=["cellar", "renovation_potential"],
-            keywords_detected=["travaux", "fort potentiel"],
-            description="Idéal investisseur ou premier achat. Travaux à prévoir.",
-            url="https://www.bienici.com/annonce/mock-1",
-        )
-
-    def _mock_studio(self, city: str, p_code: str, dept: str | None) -> PropertyEntity:
-        return PropertyEntity(
-            id="bienici-mock-2",
-            source="bienici",
-            external_id="mock-2",
-            title=f"Studio meublé avec balcon {city}",
-            property_type=PropertyType.APARTMENT,
-            price=Price(125000.0),
-            surface=SurfaceArea(28.0),
-            carrez_surface=27.8,
-            balcony_terrace_surface=3.5,
-            city=city,
-            postal_code=p_code,
-            department=dept,
-            district=extract_district(p_code),
-            rooms=1,
-            bedrooms=1,
-            has_balcony=True,
-            charges_monthly=60.0,
-            contact_type=ContactType.AGENCY,
-            is_coprop=True,
-            coprop_lots_count=20,
-            coprop_annual_charges=720.0,
-            coprop_charges_per_lot=36.0,
-            energy_grade=EnergyGrade.D,
-            energy_consumption=210.0,
-            ghg_grade=GHGGrade.D,
-            ghg_emission=35.0,
-            is_furnished=True,
-            features=["balcony", "furnished"],
-            keywords_detected=["rendement"],
-            description="Très bon rendement locatif étudiant, proche universités.",
-            url="https://www.bienici.com/annonce/mock-2",
-        )
-
-    def _mock_building(self, city: str, p_code: str, dept: str | None) -> PropertyEntity:
-        return PropertyEntity(
-            id="bienici-mock-3",
-            source="bienici",
-            external_id="mock-3",
-            title=f"Immeuble de rapport 4 lots {city} Wazemmes",
-            property_type=PropertyType.BUILDING,
-            price=Price(380000.0),
-            surface=SurfaceArea(150.0),
-            land_surface=120.0,
-            city=city,
-            postal_code=p_code,
-            department=dept,
-            rooms=6,
-            bedrooms=4,
-            bathrooms=4,
-            has_garden=True,
-            has_parking=True,
-            parking_places=1,
-            contact_type=ContactType.PRIVATE,
-            is_coprop=True,
-            coprop_lots_count=4,
-            coprop_annual_charges=600.0,
-            coprop_charges_per_lot=150.0,
-            energy_grade=EnergyGrade.D,
-            energy_consumption=190.0,
-            ghg_grade=GHGGrade.D,
-            ghg_emission=30.0,
-            has_renovation_potential=True,
-            is_entire_building=True,
-            is_subdividable=True,
-            features=["garden", "parking", "renovation_potential"],
-            keywords_detected=["immeuble de rapport", "immeuble", "colocation", "division"],
-            description="Immeuble de rapport composé de 4 appartements. Direct particulier.",
-            url="https://www.bienici.com/annonce/mock-3",
-        )
+    @staticmethod
+    def _extract_coords(ad: dict[str, Any]) -> Coordinates | None:
+        blur_info = ad.get("blurInfo")
+        position = blur_info.get("position") if isinstance(blur_info, dict) else None
+        if not isinstance(position, dict):
+            return None
+        lat = safe_float(position.get("lat"))
+        lng = safe_float(position.get("lon") or position.get("lng"))
+        if lat is None or lng is None:
+            return None
+        try:
+            return Coordinates(latitude=lat, longitude=lng)
+        except DomainError:
+            return None

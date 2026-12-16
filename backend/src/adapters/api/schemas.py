@@ -30,12 +30,6 @@ class ScanRequestSchema(BaseModel):
     min_surface: float | None = Field(default=None, ge=0)
     property_type: str | None = Field(default=None)
     limit: int = Field(default=30, ge=1, le=100)
-    sources: list[str] | None = Field(
-        default=None,
-        description=(
-            "Optional list of portal sources to scan ('bienici', 'pap', 'logic_immo', 'seloger')"
-        ),
-    )
 
 
 class ValuationResponseSchema(BaseModel):

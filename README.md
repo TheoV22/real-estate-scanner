@@ -1,6 +1,6 @@
 # Real Estate Scanner — French Deal Finder & Evaluator
 
-An automated French real estate scanner and deal evaluator built with **Hexagonal (Ports & Adapters) Architecture**, **FastAPI**, **openpyxl**, and **React + Tailwind CSS**.
+An automated French real estate scanner and deal evaluator built with **Hexagonal (Ports & Adapters) Architecture**, **FastAPI**, **openpyxl**, **BeautifulSoup**, and **React + Tailwind CSS**.
 
 ---
 
@@ -13,7 +13,7 @@ graph TD
     end
 
     subgraph Adapters["Infrastructure Adapters (backend/src/adapters)"]
-        A_Scrap["Bien'ici Scraper Adapter (HTTPX)"]
+        A_Scrap["Portal Scrapers (Bien'ici, ParuVendu, Notaires)"]
         A_DB["Excel Storage Adapter (openpyxl)"]
         A_API["FastAPI REST Controller"]
         A_Notify["In-Memory Deal Alert Adapter"]
@@ -49,7 +49,7 @@ graph TD
 
 ## ✨ Features
 
-- **Portal Scraper (Bien'ici)**: Extracts real-time French property listings using the structured Bien'ici search API with fallback resiliency.
+- **Portal Scrapers (Bien'ici, ParuVendu, Notaires)**: Extract live French property listings from three verified sources (see [ADR-0003](docs/adr/0003-portal-sources-rework.md)). Portal failures are logged and skipped; no mock or fabricated listings are ever persisted, and every listing is post-filtered to the requested postal codes.
 - **Deal Valuation Engine**: Calculates price per m², compares against regional market benchmarks (Paris, Lyon, Marseille, Bordeaux, Lille, Nice, etc.), and computes gross rental yield.
 - **Persistent Excel Database**: Local persistence in `data/properties.xlsx` with automatic deduplication, header styling, and export support.
 - **FastAPI REST API**: Endpoints for querying (`/api/properties`), triggering live scans (`/api/scan`), and exporting spreadsheets (`/api/properties/export/excel`).

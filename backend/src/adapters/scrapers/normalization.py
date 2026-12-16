@@ -3,11 +3,6 @@
 import re
 from typing import Any
 
-# Dev-only sample location used by offline mock fallbacks when the caller provides no
-# city or postal code. Real scans always derive location from the ScanFilter.
-FALLBACK_CITY = "Lille"
-FALLBACK_POSTAL_CODE = "59000"
-
 RENOVATION_KEYWORDS = [
     "à rénover",
     "a renover",
@@ -66,15 +61,6 @@ def clean_html_text(text: str | None) -> str:
 def first_postal_code(postal_codes: tuple[str, ...]) -> str | None:
     """Return the first requested postal code, or None when none was provided."""
     return postal_codes[0] if postal_codes else None
-
-
-def resolve_fallback_location(city: str | None, postal_codes: tuple[str, ...]) -> tuple[str, str]:
-    """Resolve the location used by offline mock listings.
-
-    Prefers the caller's location so mocks stay consistent with the scan request,
-    falling back to the documented sample area when no location is supplied.
-    """
-    return city or FALLBACK_CITY, first_postal_code(postal_codes) or FALLBACK_POSTAL_CODE
 
 
 def extract_department(postal_code: str | None) -> str | None:

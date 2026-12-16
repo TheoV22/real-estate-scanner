@@ -3,6 +3,12 @@ import { X, ExternalLink, MapPin, Building, TrendingUp } from "lucide-react";
 import { Property } from "../types/property";
 import { LILLE } from "../config/location";
 
+const SOURCE_LABELS: Record<string, string> = {
+  bienici: "Bien'ici",
+  paruvendu: "ParuVendu",
+  notaires: "Notaires",
+};
+
 interface PropertyDetailModalProps {
   property: Property | null;
   onClose: () => void;
@@ -11,6 +17,7 @@ interface PropertyDetailModalProps {
 export const PropertyDetailModal: React.FC<PropertyDetailModalProps> = ({ property, onClose }) => {
   if (!property) return null;
   const valuation = property.valuation;
+  const sourceLabel = SOURCE_LABELS[property.source] ?? property.source;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -105,14 +112,16 @@ export const PropertyDetailModal: React.FC<PropertyDetailModalProps> = ({ proper
 
           {/* Actions */}
           <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-            <span className="text-xs text-slate-400">Source: Bien'ici ({property.external_id})</span>
+            <span className="text-xs text-slate-400">
+              Source: {sourceLabel} ({property.external_id})
+            </span>
             <a
               href={property.url}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition-all shadow-md shadow-blue-600/30"
             >
-              <span>View on Bien'ici</span>
+              <span>View on {sourceLabel}</span>
               <ExternalLink className="w-4 h-4" />
             </a>
           </div>

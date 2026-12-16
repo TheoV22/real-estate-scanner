@@ -8,6 +8,8 @@
 | [`api/rest-contract.md`](api/rest-contract.md) | Endpoints, request/response DTOs, status codes, examples |
 | [`test-matrices/traceability-matrix.md`](test-matrices/traceability-matrix.md) | Invariant/requirement → enforcing test |
 | [`adr/0001-lille-location-focus.md`](adr/0001-lille-location-focus.md) | Why the frontend is Lille-only while the backend is location-agnostic |
+| [`adr/0002-no-mock-fallbacks-and-strict-postal-scoping.md`](adr/0002-no-mock-fallbacks-and-strict-postal-scoping.md) | Why mock fallbacks were removed and scans are strictly postal-code scoped |
+| [`adr/0003-portal-sources-rework.md`](adr/0003-portal-sources-rework.md) | Why PAP/Logic-Immo/SeLoger were dropped and Bien'ici/ParuVendu/Notaires were adopted |
 | [`adr/template.md`](adr/template.md) | ADR skeleton; copy to `adr/XXXX-kebab-title.md` |
 
 Repository-level agent rules live in the root [`AGENTS.md`](../AGENTS.md),

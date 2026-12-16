@@ -1,150 +1,106 @@
-import React, { useState } from "react";
-import { X, Radar, Loader2, Sparkles, MapPin } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScanRequest, ScanResponse } from "../types/property";
 import { LILLE, LILLE_POSTAL_LABEL } from "../config/location";
+import { ScanForm } from "./ScanForm";
+import { ScanProgressCard } from "./ScanProgressCard";
+import { ScanSuccessCard } from "./ScanSuccessCard";
+import { ScanErrorCard } from "./ScanErrorCard";
+
+type ScanPhase = "form" | "scanning" | "success" | "error";
 
 interface ScanModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onScan: (request: ScanRequest) => Promise<ScanResponse | void>;
+  onScan: (request: ScanRequest) => Promise<ScanResponse>;
 }
 
 export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan }) => {
   const [maxPrice, setMaxPrice] = useState("450000");
   const [minSurface, setMinSurface] = useState("30");
   const [limit, setLimit] = useState("30");
-  const [isScanning, setIsScanning] = useState(false);
+  const [phase, setPhase] = useState<ScanPhase>("form");
   const [lastResult, setLastResult] = useState<ScanResponse | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isOpenRef = useRef(isOpen);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    if (!isOpen) {
+      setPhase("form");
+      setLastResult(null);
+      setErrorMessage(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const reset = () => {
+    setPhase("form");
+    setLastResult(null);
+    setErrorMessage(null);
+  };
+
+  const handleClose = () => {
+    reset();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsScanning(true);
+    setPhase("scanning");
     setLastResult(null);
+    setErrorMessage(null);
     try {
-      const res = await onScan({
-        city: LILLE.city,
+      const result = await onScan({
         postal_codes: LILLE.postalCodes,
         max_price: maxPrice ? Number(maxPrice) : undefined,
         min_surface: minSurface ? Number(minSurface) : undefined,
         limit: limit ? Number(limit) : 30,
       });
-      if (res) {
-        setLastResult(res);
-      }
-    } finally {
-      setIsScanning(false);
+      if (!isOpenRef.current) return;
+      setLastResult(result);
+      setPhase("success");
+    } catch (err: unknown) {
+      if (!isOpenRef.current) return;
+      setErrorMessage(err instanceof Error ? err.message : "Scan failed");
+      setPhase("error");
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl border border-slate-100 animate-in fade-in zoom-in duration-200">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-100 text-blue-600 rounded-xl">
-              <Radar className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">Scan Portal</h3>
-              <p className="text-xs text-slate-500">Live extraction from French portals</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+      {phase === "form" && (
+        <ScanForm
+          maxPrice={maxPrice}
+          minSurface={minSurface}
+          limit={limit}
+          onMaxPriceChange={setMaxPrice}
+          onMinSurfaceChange={setMinSurface}
+          onLimitChange={setLimit}
+          onSubmit={handleSubmit}
+          onClose={handleClose}
+        />
+      )}
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Target Location</label>
-            <div className="flex items-center gap-2 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm">
-              <MapPin className="w-4 h-4 text-blue-500" />
-              <span className="font-semibold text-slate-800">{LILLE.city}</span>
-              <span className="text-slate-400">·</span>
-              <span className="text-slate-500">{LILLE_POSTAL_LABEL}</span>
-            </div>
-          </div>
+      {phase === "scanning" && (
+        <ScanProgressCard city={LILLE.city} postalLabel={LILLE_POSTAL_LABEL} onClose={handleClose} />
+      )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Max Price (€)</label>
-              <input
-                type="number"
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
-                placeholder="Max price"
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Min Surface (m²)</label>
-              <input
-                type="number"
-                value={minSurface}
-                onChange={(e) => setMinSurface(e.target.value)}
-                placeholder="Min area"
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-          </div>
+      {phase === "success" && lastResult && (
+        <ScanSuccessCard
+          result={lastResult}
+          onRestart={reset}
+          onBackToDashboard={handleClose}
+        />
+      )}
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Fetch Limit</label>
-            <input
-              type="number"
-              min="5"
-              max="100"
-              value={limit}
-              onChange={(e) => setLimit(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none"
-            />
-          </div>
-
-          {lastResult && (
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs space-y-1 text-emerald-900">
-              <p className="font-bold flex items-center gap-1.5 text-emerald-800">
-                <Sparkles className="w-4 h-4 text-emerald-600" />
-                Scan Completed Successfully!
-              </p>
-              <p>• Scanned: <b>{lastResult.scanned_count}</b> listings</p>
-              <p>• New Deals Saved: <b>{lastResult.new_count}</b></p>
-              <p>• High Yield Bargains: <b>{lastResult.high_yield_count}</b></p>
-            </div>
-          )}
-
-          <div className="pt-4 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isScanning}
-              className="flex items-center gap-2 px-6 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-all shadow-md shadow-blue-600/30 disabled:opacity-50"
-            >
-              {isScanning ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Scanning {LILLE.city}...</span>
-                </>
-              ) : (
-                <>
-                  <Radar className="w-4 h-4" />
-                  <span>Start Extraction</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
+      {phase === "error" && (
+        <ScanErrorCard
+          message={errorMessage ?? "Scan failed"}
+          onRetry={reset}
+          onBackToDashboard={handleClose}
+        />
+      )}
     </div>
   );
 };

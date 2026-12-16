@@ -17,6 +17,7 @@ from backend.src.core.entities.value_objects import (
     Price,
     PropertyType,
     SurfaceArea,
+    normalize_postal_code,
 )
 
 EXCEL_COLUMNS = [
@@ -53,12 +54,6 @@ EXCEL_COLUMNS = [
     "created_at",
     "description",
 ]
-
-
-def _normalize_postal_code(value: str | None) -> str:
-    """Reduce a French postal code to its first five digits, tolerating suffixed values."""
-    digits = "".join(char for char in (value or "") if char.isdigit())
-    return digits[:5]
 
 
 class ExcelPropertyRepository:
@@ -156,8 +151,8 @@ class ExcelPropertyRepository:
         if city and city.strip().lower() != p.city.strip().lower():
             return False
         if postal_codes:
-            requested = {_normalize_postal_code(code) for code in postal_codes} - {""}
-            if requested and _normalize_postal_code(p.postal_code) not in requested:
+            requested = {normalize_postal_code(code) for code in postal_codes} - {""}
+            if requested and normalize_postal_code(p.postal_code) not in requested:
                 return False
         if min_price and p.price.amount < min_price:
             return False

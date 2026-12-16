@@ -9,7 +9,7 @@ replace the root contract.
 ## 1. Stack & Commands
 
 - **Python**: `>=3.12` (local `.python-version` = 3.13; `uv` resolves 3.13.5).
-- **Runtime**: FastAPI 0.141.x, Pydantic v2, httpx, openpyxl, uvicorn.
+- **Runtime**: FastAPI 0.141.x, Pydantic v2, httpx, openpyxl, beautifulsoup4, uvicorn.
 - **Tooling**: uv 0.9.x, pytest 9, pytest-asyncio, pytest-cov, ruff 0.16, mypy 2.3 (strict).
 
 > [!IMPORTANT]
@@ -50,7 +50,7 @@ backend/src/
 ├── ports/                          # typing.Protocol contracts only
 └── adapters/
     ├── api/                        # FastAPI app factory, routers, Pydantic schemas
-    ├── scrapers/                   # Bien'ici, PAP, Logic-Immo, SeLoger, normalization
+    ├── scrapers/                   # Bien'ici, ParuVendu, Notaires, normalization
     ├── storage/                    # ExcelPropertyRepository
     └── notifications/              # InMemoryNotificationAdapter
 ```
@@ -96,8 +96,8 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 - Define contracts with `typing.Protocol` + `@runtime_checkable`; methods are `async` when the
   implementation performs I/O.
 - Ports import domain entities for signatures. They never import adapters or concrete libraries.
-- Prefer a typed core query DTO over `object`. `ListingSourcePort.fetch_listings` currently accepts
-  `object`; when touching it, introduce a typed query/`ScanFilter` contract rather than widening it.
+- Prefer a typed core query DTO over `object`. `ListingSourcePort.fetch_listings` accepts the core
+  `ScanFilter` (imported under `TYPE_CHECKING` to avoid a runtime cycle) rather than `object`.
 - Adding a method to a port requires updating every adapter and its tests in the same change.
 
 ---

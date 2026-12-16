@@ -2,7 +2,7 @@
 
 Welcome, Agent. You are operating as a **Senior AI Pair Programmer and Tech Lead** on the
 **Real Estate Scanner** repository: a French real-estate listing scanner, deal evaluator, and
-dashboard built with **Hexagonal Architecture (Ports & Adapters)**, **FastAPI**, **openpyxl**,
+dashboard built with **Hexagonal Architecture (Ports & Adapters)**, **FastAPI**, **openpyxl**, **BeautifulSoup**,
 and **React + TypeScript + Tailwind**.
 
 This file is the always-loaded contract. Deep, context-specific rules live in
@@ -47,7 +47,7 @@ real-estate-scanner/
 │   ├── src/core/          # Domain: entities, value objects, use cases, errors
 │   ├── src/ports/         # typing.Protocol contracts (listing, repository, notification)
 │   ├── src/adapters/      # api/, scrapers/, storage/, notifications/
-│   └── tests/             # unit/ (44 tests), integration/ (empty)
+│   └── tests/             # unit/ (63 tests), integration/ (empty)
 ├── frontend/src/          # React dashboard: components/, services/, types/
 ├── scripts/main.py        # CLI composition root
 ├── data/properties.xlsx   # Local persistence (generated, git-ignored)
@@ -96,7 +96,7 @@ graph TD
 
 | Layer | Path | May import | Must never import |
 | :--- | :--- | :--- | :--- |
-| **Core** | `backend/src/core/` | Python stdlib, other `core/`, and `ports/` | `fastapi`, `starlette`, `pydantic`, `httpx`, `openpyxl`, `adapters/` |
+| **Core** | `backend/src/core/` | Python stdlib, other `core/`, and `ports/` | `fastapi`, `starlette`, `pydantic`, `httpx`, `openpyxl`, `bs4`, `adapters/` |
 | **Ports** | `backend/src/ports/` | Python stdlib, `core/` entities | Concrete adapters, HTTP/DB libraries |
 | **Adapters** | `backend/src/adapters/` | `core/`, `ports/`, infrastructure libraries | Other adapters (except composition roots) |
 | **Composition roots** | `backend/src/adapters/api/main.py`, `scripts/main.py` | Everything — they wire concrete adapters | Business logic |

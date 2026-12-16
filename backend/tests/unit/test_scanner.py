@@ -1,7 +1,10 @@
+import logging
+
 import pytest
 
 from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
+from backend.src.core.errors import ScrapingError
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
@@ -136,3 +139,79 @@ async def test_scan_without_postal_codes_fetches_once():
 
     assert len(source.received_filters) == 1
     assert source.received_filters[0].postal_codes == ()
+
+
+def _property(ext_id: str, city: str, postal_code: str) -> PropertyEntity:
+    return PropertyEntity(
+        id=f"prop-{ext_id}",
+        source="fake",
+        external_id=ext_id,
+        title=f"Listing {city}",
+        property_type=PropertyType.APARTMENT,
+        price=Price(150000.0),
+        surface=SurfaceArea(50.0),
+        city=city,
+        postal_code=postal_code,
+        url=f"https://example.com/{ext_id}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_scan_discards_listings_outside_requested_postal_codes():
+    source = MockListingSourcePort(
+        [
+            _property("lille-1", "Lille", "59000"),
+            _property("paris-1", "Paris", "75001"),
+        ]
+    )
+    repo = MockPropertyRepositoryPort()
+    scanner = ScanListingsUseCase(
+        listing_sources=[source],
+        repository=repo,
+        evaluator=EvaluateDealUseCase(),
+    )
+
+    result = await scanner.execute(ScanFilter(city="Lille", postal_codes=("59000",)))
+
+    assert result.scanned_count == 1
+    assert result.new_count == 1
+    assert [p.postal_code for p in repo.saved_properties] == ["59000"]
+
+
+@pytest.mark.asyncio
+async def test_scan_logs_and_keeps_partial_results_when_a_source_fails(caplog):
+    failing = FailingListingSource()
+    working = MockListingSourcePort([_property("lille-2", "Lille", "59800")])
+    scanner = ScanListingsUseCase(
+        listing_sources=[failing, working],
+        repository=MockPropertyRepositoryPort(),
+        evaluator=EvaluateDealUseCase(),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await scanner.execute(ScanFilter(city="Lille", postal_codes=("59800",)))
+
+    assert result.scanned_count == 1
+    assert result.new_count == 1
+    assert any("failed" in record.message.lower() for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_scan_returns_empty_result_when_all_sources_fail(caplog):
+    scanner = ScanListingsUseCase(
+        listing_sources=[FailingListingSource(), FailingListingSource()],
+        repository=MockPropertyRepositoryPort(),
+        evaluator=EvaluateDealUseCase(),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await scanner.execute(ScanFilter(city="Lille", postal_codes=("59000",)))
+
+    assert result.scanned_count == 0
+    assert result.new_count == 0
+    assert len([r for r in caplog.records if "failed" in r.message.lower()]) == 2
+
+
+class FailingListingSource:
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        raise ScrapingError("portal unavailable")

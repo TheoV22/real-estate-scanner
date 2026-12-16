@@ -4,9 +4,8 @@ import asyncio
 
 from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
 from backend.src.adapters.scrapers.bienici import BienIciAdapter
-from backend.src.adapters.scrapers.logic_immo import LogicImmoAdapter
-from backend.src.adapters.scrapers.pap import PapAdapter
-from backend.src.adapters.scrapers.seloger import SeLogerAdapter
+from backend.src.adapters.scrapers.notaires import NotairesAdapter
+from backend.src.adapters.scrapers.paruvendu import ParuVenduAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
@@ -20,9 +19,8 @@ async def main() -> None:
     repo = ExcelPropertyRepository("data/properties.xlsx")
     scrapers = [
         BienIciAdapter(),
-        PapAdapter(),
-        LogicImmoAdapter(),
-        SeLogerAdapter(),
+        ParuVenduAdapter(),
+        NotairesAdapter(),
     ]
     notifier = InMemoryNotificationAdapter()
     evaluator = EvaluateDealUseCase()
@@ -32,7 +30,7 @@ async def main() -> None:
     target_postal_codes = ("59000", "59800")
     postal_label = ", ".join(target_postal_codes)
     print(
-        f"[*] Scanning French portals (Bien'ici, PAP, Logic-Immo, SeLoger)"
+        f"[*] Scanning French portals (Bien'ici, ParuVendu, Notaires)"
         f" in {target_city} ({postal_label})..."
     )
     result = await scanner.execute(
@@ -54,7 +52,7 @@ async def main() -> None:
         if p.valuation:
             val_str = f"| Yield: {p.valuation.estimated_gross_yield}% | {p.valuation.deal_score}"
         price_str = f"{p.price.amount:,.0f} € ({p.price_per_sqm} €/m²)"
-        seller = "[PAP Direct]" if p.is_private_seller else f"[{p.source.upper()}]"
+        seller = "[Direct]" if p.is_private_seller else f"[{p.source.upper()}]"
         reno_str = "🔨 Renov" if p.has_renovation_potential else ""
         row = f"• {seller:<12} [{p.city}] {p.title[:25]:<25} | {price_str:<22} {val_str} {reno_str}"
         print(row)

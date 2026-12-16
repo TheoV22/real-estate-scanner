@@ -9,9 +9,8 @@ from backend.src.adapters.api.routes.scan import get_scanner_service
 from backend.src.adapters.api.routes.scan import router as scan_router
 from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
 from backend.src.adapters.scrapers.bienici import BienIciAdapter
-from backend.src.adapters.scrapers.logic_immo import LogicImmoAdapter
-from backend.src.adapters.scrapers.pap import PapAdapter
-from backend.src.adapters.scrapers.seloger import SeLogerAdapter
+from backend.src.adapters.scrapers.notaires import NotairesAdapter
+from backend.src.adapters.scrapers.paruvendu import ParuVenduAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
@@ -46,9 +45,8 @@ def create_app(
     if not scanner_use_case:
         scrapers: list[ListingSourcePort] = [
             BienIciAdapter(),
-            PapAdapter(),
-            LogicImmoAdapter(),
-            SeLogerAdapter(),
+            ParuVenduAdapter(),
+            NotairesAdapter(),
         ]
         notifier = InMemoryNotificationAdapter()
         scanner_use_case = ScanListingsUseCase(

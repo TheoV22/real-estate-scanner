@@ -1,9 +1,9 @@
 # ADR-0001 — Lille-Focused Frontend, Location-Agnostic Backend
 
-- **Status**: Accepted
+- **Status**: Accepted (decision 4 superseded by ADR-0002)
 - **Date**: 2026-12-13
 - **Deciders**: Project owner, AI pair programmer
-- **Related**: `docs/api/rest-contract.md`, `docs/test-matrices/traceability-matrix.md`
+- **Related**: ADR-0002, `docs/api/rest-contract.md`, `docs/test-matrices/traceability-matrix.md`
 
 ---
 
@@ -35,9 +35,11 @@ Existing constraints discovered before the change:
 3. **List filtering is explicit and global.** `GET /api/properties` accepts a repeatable
    `postal_codes` query parameter. `ExcelPropertyRepository._matches_filter` matches an exact,
    case-insensitive city and postal codes by 5-digit set membership.
-4. **Mock fallbacks echo the request.** A shared `resolve_fallback_location` helper in
+4. ~~**Mock fallbacks echo the request.** A shared `resolve_fallback_location` helper in
    `adapters/scrapers/normalization.py` uses the requested city/postal code, with
-   `FALLBACK_CITY`/`FALLBACK_POSTAL_CODE` only as a documented dev default.
+   `FALLBACK_CITY`/`FALLBACK_POSTAL_CODE` only as a documented dev default.~~
+   **Superseded by ADR-0002:** mock fallbacks were removed entirely; portal failures are logged
+   and skipped, and fetched listings are strictly filtered by requested postal code.
 5. **Frontend is Lille-only by configuration.** `frontend/src/config/location.ts` is the single
    source of truth (`city: "Lille"`, `postalCodes: ["59000", "59800"]`). The city filter UI was
    removed; every list/scan request always sends both postal codes. No postal-code toggle.
@@ -59,7 +61,8 @@ Existing constraints discovered before the change:
 **Positive**
 - One backend serves any market; the Lille constraint is a 17-line frontend config module.
 - Lille data is defined by postal codes, so neighbouring communes containing "Lille" are excluded.
-- Scans produce correctly located data even when portals are unreachable (mocks echo the request).
+- ~~Scans produce correctly located data even when portals are unreachable (mocks echo the request).~~
+  Superseded by ADR-0002: unreachable portals are logged and skipped; no listings are fabricated.
 
 **Negative / trade-offs**
 - `POST /api/scan` and `GET /api/properties` have a breaking parameter rename (`postal_code` →
@@ -78,7 +81,8 @@ Existing constraints discovered before the change:
   - `backend/tests/unit/test_excel_repository.py::test_list_properties_city_filter_is_exact`
   - `backend/tests/unit/test_api.py::test_scan_lille_and_filter_properties_by_postal_codes`
   - `backend/tests/unit/test_api.py::test_scan_rejects_malformed_postal_code`
-  - `backend/tests/unit/test_bienici_adapter.py::test_bienici_fallback_uses_requested_postal_code`
+  - `backend/tests/unit/test_scanner.py::test_scan_discards_listings_outside_requested_postal_codes`
+    (added by ADR-0002)
 - Documentation updated: `docs/api/rest-contract.md`, `docs/architecture/system-overview.md`,
   `docs/test-matrices/traceability-matrix.md`.
 

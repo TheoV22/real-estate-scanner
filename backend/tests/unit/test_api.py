@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 
 from backend.src.adapters.api.main import create_app
 from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
-from backend.src.adapters.scrapers.bienici import BienIciAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
 from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
@@ -14,12 +13,66 @@ from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
 
+class _StaticListingSource:
+    """Network-free source returning one listing for the requested scope."""
+
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        postal_code = (scan_filter.postal_codes or ("69001",))[0]
+        city = scan_filter.city or "Lyon"
+        return [
+            PropertyEntity(
+                id=f"static-{postal_code}",
+                source="fake",
+                external_id=f"static-{postal_code}",
+                title=f"Listing {city} {postal_code}",
+                property_type=PropertyType.APARTMENT,
+                price=Price(200000.0),
+                surface=SurfaceArea(50.0),
+                city=city,
+                postal_code=postal_code,
+                url=f"https://example.com/{postal_code}",
+            )
+        ]
+
+
+class _UnscopedListingSource:
+    """Returns one in-scope and one out-of-scope listing regardless of the filter."""
+
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        return [
+            PropertyEntity(
+                id="lille-59000",
+                source="fake",
+                external_id="lille-59000",
+                title="Lille listing",
+                property_type=PropertyType.APARTMENT,
+                price=Price(200000.0),
+                surface=SurfaceArea(50.0),
+                city="Lille",
+                postal_code="59000",
+                url="https://example.com/lille",
+            ),
+            PropertyEntity(
+                id="paris-75001",
+                source="fake",
+                external_id="paris-75001",
+                title="Paris listing",
+                property_type=PropertyType.APARTMENT,
+                price=Price(400000.0),
+                surface=SurfaceArea(50.0),
+                city="Paris",
+                postal_code="75001",
+                url="https://example.com/paris",
+            ),
+        ]
+
+
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     excel_path = tmp_path / "test_api_props.xlsx"
     repo = ExcelPropertyRepository(file_path=excel_path)
     evaluator = EvaluateDealUseCase()
-    scraper = BienIciAdapter()
+    scraper = _StaticListingSource()
     notifier = InMemoryNotificationAdapter()
     scanner = ScanListingsUseCase([scraper], repo, evaluator, notifier)
     getter = GetPropertiesUseCase(repo)
@@ -125,6 +178,28 @@ def test_scan_lille_and_filter_properties_by_postal_codes(tmp_path: Path):
     only_59000 = client.get("/api/properties", params={"postal_codes": "59000"})
     assert only_59000.status_code == 200
     assert [p["postal_code"] for p in only_59000.json()] == ["59000"]
+
+
+def test_scan_response_excludes_out_of_scope_postal_codes(tmp_path: Path):
+    repo = ExcelPropertyRepository(file_path=tmp_path / "scoped_api.xlsx")
+    scanner = ScanListingsUseCase([_UnscopedListingSource()], repo, EvaluateDealUseCase())
+    app = create_app(
+        repository=repo,
+        scanner_use_case=scanner,
+        get_properties_use_case=GetPropertiesUseCase(repo),
+    )
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/scan",
+        json={"postal_codes": ["59000"], "limit": 10},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["scanned_count"] == 1
+    assert data["new_count"] == 1
+    assert [p["postal_code"] for p in data["new_properties"]] == ["59000"]
 
 
 def test_scan_rejects_malformed_postal_code(client: TestClient):

@@ -22,7 +22,9 @@ Content type: `application/json` (except the Excel export).
 | `200` | Success |
 | `404` | Resource or file not found |
 | `422` | Query/body validation failure |
-| `503` | Upstream portal failure (target behavior; map `ScrapingError` centrally) |
+
+> Upstream portal failures are **not** propagated as HTTP errors. Each failing source is logged
+> server-side and skipped; `POST /api/scan` still returns `200` with partial or empty results.
 
 ---
 
@@ -96,11 +98,15 @@ Request body (`ScanRequestSchema`):
 | `min_surface` | number \| null | `null` | `>= 0` |
 | `property_type` | string \| null | `null` | e.g. `apartment`, `house` |
 | `limit` | integer | `30` | `1..100` |
-| `sources` | string[] \| null | `null` | Accepted but **not yet honored** by the current scan use case |
 
 > No location is implied by default. The dashboard scans Lille with
-> `{"city": "Lille", "postal_codes": ["59000", "59800"]}`; the use case expands a multi-code
+> `{"postal_codes": ["59000", "59800"]}` (no `city` field); the use case expands a multi-code
 > filter into one source fetch per postal code.
+>
+> **Strict scope:** when `postal_codes` is non-empty, listings whose postal code does not match are
+> discarded before evaluation and persistence. `scanned_count` and `new_properties` therefore only
+> contain in-scope listings. Portal-side filtering is best-effort; the post-fetch filter is
+> authoritative. No mock or fabricated listings are returned.
 
 Response (`ScanResponseSchema`):
 
@@ -113,9 +119,6 @@ Response (`ScanResponseSchema`):
   "new_properties": [ /* PropertyResponseSchema[] */ ]
 }
 ```
-
-> `sources` is a forward-compatible field; wiring it into `ScanListingsUseCase` requires a use-case
-> signature change and tests.
 
 ### `GET /api/benchmarks`
 

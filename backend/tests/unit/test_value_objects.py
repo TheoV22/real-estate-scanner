@@ -67,6 +67,9 @@ def test_property_type():
     assert PropertyType.from_string("parking") == PropertyType.PARKING
     assert PropertyType.from_string("commercial") == PropertyType.COMMERCIAL
     assert PropertyType.from_string("other") == PropertyType.OTHER
+    assert PropertyType.from_string("apartment") == PropertyType.APARTMENT
+    assert PropertyType.from_string("house") == PropertyType.HOUSE
+    assert PropertyType.from_string("building") == PropertyType.BUILDING
     assert PropertyType.from_string(None) == PropertyType.OTHER
 
 
