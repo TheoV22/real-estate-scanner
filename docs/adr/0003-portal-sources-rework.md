@@ -1,12 +1,16 @@
 # ADR-0003 — Rework Portal Sources: Bien'ici Zone Search, ParuVendu, and Notaires
 
-- **Status**: Accepted
+- **Status**: Accepted (raw capture/detail portions superseded by ADR-0004 and ADR-0005)
 - **Date**: 2026-12-16
 - **Deciders**: Project owner, AI pair programmer
 - **Related**: ADR-0001, ADR-0002, `docs/api/rest-contract.md`,
   `docs/test-matrices/traceability-matrix.md`
 
 ---
+
+> **Note**: Raw payload capture, detail enrichment, and the additive nested `investment` API block
+> were introduced by ADR-0004 and ADR-0005. Statements below about list-only ParuVendu or deferred
+> copropriété enrichment describe the original Phase 1 decision.
 
 ## Context
 

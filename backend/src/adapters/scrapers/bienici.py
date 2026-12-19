@@ -1,6 +1,7 @@
 """BienICI real estate portal scraper adapter implementing ListingSourcePort."""
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -14,12 +15,19 @@ from backend.src.adapters.scrapers.normalization import (
     extract_department,
     extract_district,
     extract_features,
+    extract_proximity,
     first_postal_code,
+    is_blocked_response,
+    merge_profile_into_entity,
+    merge_profiles,
+    safe_bool,
     safe_float,
     safe_int,
     standardize_postal_code,
 )
+from backend.src.core.entities.investment import InvestmentProfile
 from backend.src.core.entities.property import PropertyEntity
+from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import (
     BuildingCondition,
     ContactType,
@@ -31,10 +39,11 @@ from backend.src.core.entities.value_objects import (
     PropertyType,
     SurfaceArea,
 )
-from backend.src.core.errors import DomainError, ScrapingError
+from backend.src.core.errors import DomainError, PortalBlockedError, ScrapingError
 from backend.src.core.use_cases.scan_listings import ScanFilter
 
 BIENICI_SEARCH_URL = "https://www.bienici.com/realEstateAds.json"
+BIENICI_DETAIL_URL = "https://www.bienici.com/realEstateAd.json"
 BIENICI_SUGGEST_URL = "https://res.bienici.com/suggest.json"
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -57,11 +66,14 @@ PROPERTY_TYPE_TO_BIENICI = {
 class BienIciAdapter:
     """Scraper adapter for Bien'ici French real estate portal."""
 
+    source_name = "bienici"
+    detail_delay_seconds = 0.5
+
     def __init__(self, timeout: float = 15.0) -> None:
         self._timeout = timeout
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
-        """Fetch and normalize live Bien'ici ads, never fabricating listings."""
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
+        """Fetch complete Bien'ici ads, preserving every field returned by the API."""
         criteria = scan_filter if isinstance(scan_filter, ScanFilter) else ScanFilter()
         try:
             async with httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=self._timeout) as client:
@@ -73,7 +85,89 @@ class BienIciAdapter:
             raise
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             raise ScrapingError(f"Bien'ici fetch failed: {exc}") from exc
-        return self.parse_ads(raw_ads)
+        return [
+            RawListing(
+                source="bienici",
+                external_id=str(ad.get("id", "")),
+                url=f"https://www.bienici.com/annonce/{ad.get('id', '')}",
+                payload=ad,
+            )
+            for ad in raw_ads
+            if ad.get("id")
+        ]
+
+    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+        """Fetch and normalize live Bien'ici ads, never fabricating listings."""
+        raw_listings = await self.fetch_raw_listings(scan_filter)
+        return [entity for raw in raw_listings if (entity := self.map_raw_listing(raw)) is not None]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        """Normalize one stored Bien'ici ad into a domain entity."""
+        if raw.source != "bienici":
+            return None
+        return self._map_single_ad(raw.payload)
+
+    async def fetch_detail(self, raw: RawListing) -> RawListing:
+        """Fetch the complete Bien'ici ad JSON for one summary listing."""
+        if raw.source != "bienici":
+            raise ScrapingError(f"Bien'ici adapter cannot enrich source {raw.source}")
+        try:
+            async with httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=self._timeout) as client:
+                response = await client.get(BIENICI_DETAIL_URL, params={"id": raw.external_id})
+        except httpx.HTTPError as exc:
+            raise ScrapingError(f"Bien'ici detail fetch failed: {exc}") from exc
+        if is_blocked_response(response.status_code, response.text):
+            raise PortalBlockedError(
+                f"Bien'ici detail blocked (HTTP {response.status_code}) for {raw.external_id}"
+            )
+        if response.status_code != 200:
+            raise ScrapingError(
+                f"Bien'ici detail returned HTTP {response.status_code} for {raw.external_id}"
+            )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ScrapingError(f"Bien'ici detail returned invalid JSON: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ScrapingError("Bien'ici detail returned an unexpected payload shape")
+        return raw.with_detail(payload)
+
+    def apply_detail(self, raw: RawListing, entity: PropertyEntity) -> PropertyEntity:
+        """Merge detail-page ad fields and contact relative data into the entity."""
+        if raw.source != "bienici" or not isinstance(raw.detail_payload, dict):
+            return entity
+        ad = raw.detail_payload
+        detail_url = f"https://www.bienici.com/annonce/{raw.external_id}"
+        profile = self._build_investment_profile(
+            ad,
+            detail_fetched_at=raw.detail_fetched_at,
+            detail_url=detail_url,
+        )
+        merged_profile = merge_profiles(entity.investment, profile)
+        description = clean_html_text(str(ad.get("description") or ""))
+        images = self._extract_images(ad)
+        has_reno = detect_renovation_potential(f"{ad.get('title', '')} {description}") or bool(
+            merged_profile.work_to_do
+        )
+        features = extract_features(
+            description=description,
+            has_elevator=merged_profile.has_elevator,
+            has_balcony=merged_profile.has_balcony,
+            has_terrace=merged_profile.has_terrace,
+            has_garden=merged_profile.has_garden,
+            has_parking=merged_profile.has_parking,
+            has_cellar=merged_profile.has_cellar,
+            has_renovation=has_reno,
+            is_furnished=merged_profile.is_furnished,
+        )
+        enriched = merge_profile_into_entity(
+            entity,
+            merged_profile,
+            description=description or None,
+            images=images or None,
+            features=features,
+        )
+        return replace(enriched, has_renovation_potential=True) if has_reno else enriched
 
     async def _resolve_zone_ids(self, client: httpx.AsyncClient, criteria: ScanFilter) -> list[str]:
         query = first_postal_code(criteria.postal_codes) or criteria.city
@@ -235,6 +329,13 @@ class BienIciAdapter:
         fin = self._extract_financials(ad, contact)
         layout = self._extract_layout(ad)
         energy = self._extract_energy(ad)
+        profile = self._build_investment_profile(
+            ad,
+            description=desc,
+            location=loc,
+            detail_fetched_at=None,
+            detail_url=None,
+        )
         attrs = {
             **loc,
             **fin,
@@ -246,6 +347,7 @@ class BienIciAdapter:
             "features": features,
             "images": self._extract_images(ad),
             "extra_attributes": {"reference": ad.get("reference"), "id": ext_id},
+            "investment": profile,
             "published_at": self._parse_published_date(ad),
             "construction_year": safe_int(ad.get("yearOfConstruction")),
             "building_condition": self._resolve_condition(ad),
@@ -432,6 +534,179 @@ class BienIciAdapter:
         if ad.get("adCreatedByPro") is True:
             return ContactType.AGENCY
         return ContactType.OTHER
+
+    def _build_investment_profile(
+        self,
+        ad: dict[str, Any],
+        *,
+        description: str = "",
+        location: dict[str, Any] | None = None,
+        detail_fetched_at: datetime | None = None,
+        detail_url: str | None = None,
+    ) -> InvestmentProfile:
+        loc = location or self._extract_location(ad)
+        desc = description or clean_html_text(str(ad.get("description") or ""))
+        text = f"{ad.get('title', '')} {desc}"
+        coprop_text = extract_coprop_details(text)
+        annual_fees = safe_float(ad.get("annualCondominiumFees"))
+        is_coprop = safe_bool(ad.get("isInCondominium"))
+        if is_coprop is None:
+            is_coprop = coprop_text.get("is_coprop")
+        lots = safe_int(ad.get("condominiumLotsQuantity"))
+        if lots is None:
+            lots = coprop_text.get("coprop_lots_count")
+        procedure = safe_bool(ad.get("isCondominiumInProcedure"))
+        if procedure is None:
+            procedure = coprop_text.get("coprop_has_procedure")
+        raw_contact = ad.get("contactRelativeData")
+        contact_data = raw_contact if isinstance(raw_contact, dict) else {}
+        contact = self._resolve_contact_type(ad)
+        seller_type = {
+            ContactType.PRIVATE: "private",
+            ContactType.AGENCY: "agency",
+        }.get(contact)
+        if seller_type is None and contact_data:
+            is_pro = safe_bool(contact_data.get("contactIsPro"))
+            is_agency = safe_bool(contact_data.get("contactIsAgency"))
+            if is_pro or is_agency:
+                seller_type = "agency"
+            elif is_pro is False or is_agency is False:
+                seller_type = "private"
+        address = contact_data.get("address")
+        agency_city = address.get("city") if isinstance(address, dict) else None
+        phone = contact_data.get("phoneToDisplay")
+        has_phone = bool(str(phone).strip()) if phone else None
+        if has_phone is None and "hasPhoneToDisplay" in contact_data:
+            has_phone = safe_bool(contact_data.get("hasPhoneToDisplay"))
+        parking_places = safe_int(ad.get("parkingPlacesQuantity"))
+        garages = safe_int(ad.get("garagesQuantity"))
+        has_garage = safe_bool(ad.get("hasGarage"))
+        if has_garage is None and garages:
+            has_garage = True
+        has_parking = safe_bool(ad.get("hasParking"))
+        if has_parking is None and (parking_places or garages):
+            has_parking = True
+        coords = self._extract_coords(ad)
+        return InvestmentProfile(
+            detail_fetched_at=detail_fetched_at,
+            detail_url=detail_url,
+            reference=self._str_or_none(ad.get("reference")),
+            is_exclusive=safe_bool(ad.get("isExclusiveSaleMandate")),
+            price_without_fees=safe_float(ad.get("priceWithoutFees")),
+            agency_fee_percentage=safe_float(ad.get("agencyFeePercentage")),
+            fees_charged_to=self._normalize_fees_charged_to(ad.get("feesChargedTo")),
+            charges_monthly=round(annual_fees / 12, 2) if annual_fees is not None else None,
+            coprop_annual_charges=annual_fees,
+            property_tax_annual=safe_float(ad.get("propertyTax")),
+            price_reduced=safe_bool(ad.get("priceHasDecreased")),
+            is_coprop=is_coprop,
+            coprop_lots_count=lots,
+            coprop_has_procedure=procedure,
+            coprop_procedure_details=self._str_or_none(ad.get("condominiumDetailedProcedure")),
+            energy_grade=EnergyGrade.from_string(ad.get("energyClassification")),
+            energy_consumption=safe_float(ad.get("energyValue")),
+            ghg_grade=GHGGrade.from_string(ad.get("greenhouseGazClassification")),
+            ghg_emission=safe_float(ad.get("greenhouseGazValue")),
+            dpe_date=self._str_or_none(ad.get("energyPerformanceDiagnosticDate")),
+            energy_cost_annual_min=safe_float(ad.get("minEnergyConsumption")),
+            energy_cost_annual_max=safe_float(ad.get("maxEnergyConsumption")),
+            energy_cost_reference_year=self._extract_energy_reference_year(ad),
+            heating_type=HeatingType.from_string(ad.get("heating")),
+            work_to_do=safe_bool(ad.get("workToDo")),
+            carrez_surface=self._first_float(ad, "carrezSurface", "surfaceCarrez"),
+            land_surface=safe_float(ad.get("landSurfaceArea")),
+            rooms=safe_int(ad.get("roomsQuantity")),
+            bedrooms=safe_int(ad.get("bedroomsQuantity")),
+            bathrooms=safe_int(ad.get("bathroomsQuantity")),
+            shower_rooms=safe_int(ad.get("showerRoomsQuantity")),
+            toilets=safe_int(ad.get("toiletQuantity")),
+            floor=safe_int(ad.get("floor")),
+            total_floors=safe_int(ad.get("floorQuantity")),
+            construction_year=safe_int(ad.get("yearOfConstruction")),
+            building_condition=self._resolve_condition(ad),
+            exposure=self._str_or_none(ad.get("exposure")),
+            has_elevator=safe_bool(ad.get("hasElevator")),
+            has_balcony=safe_bool(ad.get("hasBalcony")),
+            balcony_surface=safe_float(ad.get("balconySurfaceArea")),
+            has_terrace=safe_bool(ad.get("hasTerrace")),
+            terrace_surface=safe_float(ad.get("terraceSurfaceArea")),
+            has_garden=safe_bool(ad.get("hasGarden")),
+            garden_surface=safe_float(ad.get("gardenSurfaceArea")),
+            has_parking=has_parking,
+            parking_places=parking_places,
+            has_garage=has_garage,
+            has_cellar=safe_bool(ad.get("hasCellar")),
+            is_furnished=safe_bool(ad.get("isFurnished")),
+            has_pool=safe_bool(ad.get("hasPool")),
+            has_air_conditioning=safe_bool(ad.get("hasAirConditioning")),
+            is_duplex=safe_bool(ad.get("isDuplex")),
+            is_studio=safe_bool(ad.get("isStudio")),
+            has_fiber=self._extract_fiber(ad),
+            has_georisques_mention=safe_bool(ad.get("hasGeorisquesMention")),
+            latitude=coords.latitude if coords else None,
+            longitude=coords.longitude if coords else None,
+            neighborhood=self._str_or_none(loc.get("neighborhood")),
+            proximity=tuple(extract_proximity(text)),
+            is_address_exact=safe_bool(ad.get("addressKnown")),
+            agency_name=self._str_or_none(
+                contact_data.get("agencyNameToDisplay")
+                or contact_data.get("contactNameToDisplay")
+                or ad.get("accountDisplayName")
+            ),
+            agency_city=self._str_or_none(agency_city),
+            seller_type=seller_type,
+            has_contact_email=safe_bool(contact_data.get("hasEmailToDisplay"))
+            if contact_data
+            else None,
+            has_contact_phone=has_phone,
+        )
+
+    @staticmethod
+    def _str_or_none(value: Any) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @staticmethod
+    def _first_float(data: dict[str, Any], *keys: str) -> float | None:
+        for key in keys:
+            value = data.get(key)
+            if value is not None:
+                parsed = safe_float(value)
+                if parsed is not None:
+                    return parsed
+        return None
+
+    @staticmethod
+    def _normalize_fees_charged_to(value: Any) -> str | None:
+        text = str(value or "").strip().lower()
+        if text in {"purchaser", "acquereur", "acquéreur", "buyer"}:
+            return "purchaser"
+        if text in {"seller", "vendeur"}:
+            return "seller"
+        return text or None
+
+    @staticmethod
+    def _extract_energy_reference_year(ad: dict[str, Any]) -> int | None:
+        raw = ad.get("energySimulationReferenceDate") or ad.get("energyPerformanceDiagnosticDate")
+        if raw is None:
+            return None
+        text = str(raw).strip()
+        if len(text) >= 4 and text[:4].isdigit():
+            return int(text[:4])
+        return safe_int(raw)
+
+    @staticmethod
+    def _extract_fiber(ad: dict[str, Any]) -> bool | None:
+        status = str(ad.get("opticalFiberStatus") or "").strip().lower()
+        if not status:
+            return None
+        if status.startswith("non") or status in {"indisponible", "absent", "no"}:
+            return False
+        if status in {"deploye", "déployé", "deployed", "raccordable", "eligible", "éligible"}:
+            return True
+        return None
 
     @staticmethod
     def _extract_coords(ad: dict[str, Any]) -> Coordinates | None:

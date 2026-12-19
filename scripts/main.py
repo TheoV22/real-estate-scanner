@@ -7,6 +7,7 @@ from backend.src.adapters.scrapers.bienici import BienIciAdapter
 from backend.src.adapters.scrapers.notaires import NotairesAdapter
 from backend.src.adapters.scrapers.paruvendu import ParuVenduAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
+from backend.src.adapters.storage.jsonl_raw_repository import JsonlRawListingRepository
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
@@ -24,7 +25,8 @@ async def main() -> None:
     ]
     notifier = InMemoryNotificationAdapter()
     evaluator = EvaluateDealUseCase()
-    scanner = ScanListingsUseCase(scrapers, repo, evaluator, notifier)
+    raw_repo = JsonlRawListingRepository("data/raw")
+    scanner = ScanListingsUseCase(scrapers, repo, evaluator, notifier, raw_repository=raw_repo)
 
     target_city = "Lille"
     target_postal_codes = ("59000", "59800")

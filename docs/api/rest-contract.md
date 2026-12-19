@@ -120,6 +120,11 @@ Response (`ScanResponseSchema`):
 }
 ```
 
+> **Detail enrichment is out of band.** `POST /api/scan` only fetches summary listings; it never
+> requests detail pages. Run `make enrich` (or `scripts/enrich.py`) to enrich persisted rows from
+> structured detail payloads. Enriched data becomes visible through `GET /api/properties` and
+> `GET /api/properties/{id}` in the nested `investment` block after the pass completes.
+
 ### `GET /api/benchmarks`
 
 Static benchmark map used by the valuation engine:
@@ -135,19 +140,21 @@ Static benchmark map used by the valuation engine:
 
 ## 5. `PropertyResponseSchema`
 
+The API exposes **only the fields consumed by the frontend** (see ADR-0004 and ADR-0005). The
+richer domain entity (`InvestmentProfile` included), raw portal payloads, and unmapped fields stay
+in backend storage and are not part of this contract verbatim.
+
 | Group | Fields |
 | :--- | :--- |
-| Identity | `id`, `source`, `external_id`, `schema_version`, `title`, `url` |
+| Identity | `id`, `source`, `external_id`, `title`, `url` |
 | Type & price | `property_type`, `price`, `surface`, `price_per_sqm` |
-| Location | `city`, `postal_code`, `department`, `region`, `district`, `neighborhood`, `insee_code` |
-| Layout | `rooms`, `bedrooms`, `bathrooms`, `toilets`, `floor`, `total_floors`, `has_elevator`, `construction_year`, `building_condition` |
-| Financials | `charges_monthly`, `annual_charges`, `property_tax_annual`, `contact_type`, `is_private_seller` |
-| Amenities | `has_balcony`, `has_terrace`, `has_garden`, `has_parking`, `has_cellar`, `is_furnished` |
-| Energy | `energy_grade`, `energy_consumption`, `ghg_grade`, `ghg_emission`, `is_thermal_sieve` |
-| Copropriété | `is_coprop`, `coprop_lots_count`, `coprop_occupied_lots_count`, `coprop_annual_charges`, `coprop_charges_per_lot`, `coprop_has_procedure` |
-| Investment | `has_renovation_potential`, `is_entire_building`, `is_subdividable`, `keywords_detected` |
-| Content | `description`, `images`, `photos_count`, `features`, `extra_attributes` |
-| Meta | `valuation`, `created_at` |
+| Location | `city`, `postal_code` |
+| Layout | `rooms`, `bedrooms` |
+| Content | `description`, `energy_grade`, `images` |
+| Meta | `valuation`, `investment`, `created_at` |
+
+Exactly these 19 top-level keys are returned (the original 18 plus the additive nested
+`investment` block); add a field only together with its frontend usage.
 
 `valuation` (`ValuationResponseSchema | null`):
 
@@ -161,6 +168,39 @@ Static benchmark map used by the valuation engine:
 }
 ```
 
+### `investment` (`InvestmentResponseSchema`)
+
+`investment` is always present as an object (all nested values may be `null` or default enums when
+the listing has only summary data). It is populated from summary mapping and optionally enriched by
+the out-of-band detail pass (`make enrich`).
+
+| Group | Fields |
+| :--- | :--- |
+| Provenance & references | `detail_fetched_at`, `detail_url`, `reference`, `mandate_reference`, `is_exclusive` |
+| Transaction costs & history | `price_without_fees`, `agency_fees`, `agency_fee_percentage`, `fees_charged_to`, `notary_fees`, `notary_fees_payer`, `charges_monthly`, `coprop_annual_charges`, `coprop_charges_per_lot`, `property_tax_annual`, `price_reduced`, `price_history` |
+| Co-ownership | `is_coprop`, `coprop_lots_count`, `coprop_occupied_lots_count`, `coprop_has_procedure`, `coprop_procedure_details`, `coprop_syndic_name` |
+| Energy & diagnostics | `energy_grade`, `energy_consumption`, `ghg_grade`, `ghg_emission`, `dpe_date`, `energy_cost_annual_min`, `energy_cost_annual_max`, `energy_cost_reference_year`, `heating_type`, `work_to_do` |
+| Structure & amenities | `carrez_surface`, `land_surface`, `rooms`, `bedrooms`, `bathrooms`, `shower_rooms`, `toilets`, `floor`, `total_floors`, `construction_year`, `building_condition`, `exposure`, `has_elevator`, `has_balcony`, `balcony_surface`, `has_terrace`, `terrace_surface`, `has_garden`, `garden_surface`, `has_parking`, `parking_places`, `has_garage`, `has_cellar`, `is_furnished`, `has_pool`, `has_air_conditioning`, `is_duplex`, `is_studio`, `has_fiber`, `has_georisques_mention` |
+| Location & contact | `latitude`, `longitude`, `neighborhood`, `proximity`, `is_address_exact`, `agency_name`, `agency_city`, `seller_type`, `has_contact_email`, `has_contact_phone` |
+
+- `energy_grade` uses `A`–`G` or `UNKNOWN`; `ghg_grade` uses `A`–`G` or `UNKNOWN`.
+- `heating_type` is one of `INDIVIDUAL_ELECTRIC`, `INDIVIDUAL_GAS`, `COLLECTIVE_GAS`,
+  `COLLECTIVE_ELECTRIC`, `HEAT_PUMP`, `OTHER`, `UNKNOWN`.
+- `building_condition` is one of `NEW`, `GOOD`, `TO_RENOVATE`, `UNKNOWN`.
+- `proximity` is a list of normalized tokens (`metro`, `tram`, `bus`, `train`, `school`, `shop`,
+  `park`, `seaside`, `calm`, `road`, ...).
+- `price_history` items:
+
+```json
+{
+  "price": 214000.0,
+  "date": "2026-10-01T00:00:00Z",
+  "variation": "BAISSE",
+  "delta_amount": -6000.0,
+  "delta_percentage": -2.7
+}
+```
+
 ### Representative response
 
 ```json
@@ -168,7 +208,6 @@ Static benchmark map used by the valuation engine:
   "id": "bienici-123",
   "source": "bienici",
   "external_id": "123",
-  "schema_version": "1.0.0",
   "title": "Appartement 3 pièces Lille Centre",
   "property_type": "apartment",
   "price": 250000.0,
@@ -178,9 +217,9 @@ Static benchmark map used by the valuation engine:
   "postal_code": "59000",
   "url": "https://www.bienici.com/annonce/123",
   "rooms": 3,
+  "bedrooms": 2,
+  "description": "Appartement lumineux...",
   "energy_grade": "C",
-  "is_private_seller": false,
-  "is_thermal_sieve": false,
   "images": [],
   "valuation": {
     "estimated_market_price_per_sqm": 3500.0,
@@ -189,9 +228,33 @@ Static benchmark map used by the valuation engine:
     "discount_percentage": -9.89,
     "is_attractive": true
   },
+  "investment": {
+    "detail_fetched_at": "2026-12-19T10:00:00Z",
+    "detail_url": "https://www.bienici.com/annonce/123",
+    "reference": "REF-42",
+    "is_coprop": true,
+    "coprop_lots_count": 24,
+    "coprop_annual_charges": 720.0,
+    "charges_monthly": 60.0,
+    "energy_grade": "C",
+    "energy_consumption": 180.0,
+    "ghg_grade": "D",
+    "ghg_emission": 30.0,
+    "heating_type": "INDIVIDUAL_GAS",
+    "building_condition": "GOOD",
+    "rooms": 3,
+    "bedrooms": 2,
+    "price_history": [],
+    "proximity": ["metro", "shop"]
+  },
   "created_at": "2026-01-01T10:00:00Z"
 }
 ```
+
+The example omits `null`-valued investment keys for readability, but every key listed above is
+serialized. `valuation` is `null` when a listing has not been evaluated (e.g. persisted before
+evaluation). `energy_grade` is `"UNKNOWN"` when the portal does not provide it. `rooms` and
+`bedrooms` at top level are `null` when absent.
 
 ---
 

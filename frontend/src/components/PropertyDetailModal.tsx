@@ -2,6 +2,7 @@ import React from "react";
 import { X, ExternalLink, MapPin, Building, TrendingUp } from "lucide-react";
 import { Property } from "../types/property";
 import { LILLE } from "../config/location";
+import { InvestmentDetails } from "./InvestmentDetails";
 
 const SOURCE_LABELS: Record<string, string> = {
   bienici: "Bien'ici",
@@ -99,6 +100,9 @@ export const PropertyDetailModal: React.FC<PropertyDetailModalProps> = ({ proper
               </div>
             </div>
           )}
+
+          {/* Investment enrichment */}
+          {property.investment && <InvestmentDetails investment={property.investment} />}
 
           {/* Description */}
           {property.description && (

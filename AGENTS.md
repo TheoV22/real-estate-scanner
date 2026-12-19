@@ -45,12 +45,14 @@ This file is the always-loaded contract. Deep, context-specific rules live in
 real-estate-scanner/
 ├── backend/
 │   ├── src/core/          # Domain: entities, value objects, use cases, errors
-│   ├── src/ports/         # typing.Protocol contracts (listing, repository, notification)
+│   ├── src/ports/         # typing.Protocol contracts (listing, detail source, repository, raw repository, notification)
 │   ├── src/adapters/      # api/, scrapers/, storage/, notifications/
-│   └── tests/             # unit/ (63 tests), integration/ (empty)
+│   └── tests/             # unit/ (93 tests), integration/ (empty)
 ├── frontend/src/          # React dashboard: components/, services/, types/
-├── scripts/main.py        # CLI composition root
-├── data/properties.xlsx   # Local persistence (generated, git-ignored)
+├── scripts/main.py        # Scan CLI composition root
+├── scripts/enrich.py      # Resumable detail-enrichment CLI composition root
+├── data/properties.xlsx   # Normalized local persistence incl. investment_json (generated, git-ignored)
+├── data/raw/{source}.jsonl # Complete raw portal payloads + structured detail payloads (generated, git-ignored)
 ├── docs/                  # SSoT: architecture, api, adr, test-matrices
 └── .agents/rules/         # Contextual agent rules
 ```
@@ -63,30 +65,40 @@ graph TD
         API["FastAPI API Adapter"]
         SCR["Portal Scraper Adapters"]
         XLS["Excel Repository Adapter"]
+        RAW["JSONL Raw Repository Adapter"]
         NOTIF["In-Memory Notification Adapter"]
     end
 
     subgraph Ports["Ports (Contracts)"]
         P1["«Protocol» ListingSourcePort"]
         P2["«Protocol» PropertyRepositoryPort"]
+        P4["«Protocol» RawListingRepositoryPort"]
         P3["«Protocol» NotificationPort"]
+        P5["«Protocol» ListingDetailSourcePort"]
     end
 
     subgraph Core["Core (Domain)"]
         UC1["ScanListingsUseCase"]
+        UC4["EnrichListingsUseCase"]
         UC2["EvaluateDealUseCase"]
         UC3["GetPropertiesUseCase"]
-        ENT["PropertyEntity + Value Objects"]
+        ENT["PropertyEntity + InvestmentProfile<br/>RawListing + Value Objects"]
     end
 
     API --> UC1
     API --> UC3
     SCR -. "implements" .-> P1
+    SCR -. "implements" .-> P5
     XLS -. "implements" .-> P2
+    RAW -. "implements" .-> P4
     NOTIF -. "implements" .-> P3
     UC1 --> P1
     UC1 --> P2
+    UC1 --> P4
     UC1 --> P3
+    UC4 --> P5
+    UC4 --> P2
+    UC4 --> P4
     UC1 --> UC2
     UC2 --> ENT
     UC3 --> P2
@@ -99,10 +111,11 @@ graph TD
 | **Core** | `backend/src/core/` | Python stdlib, other `core/`, and `ports/` | `fastapi`, `starlette`, `pydantic`, `httpx`, `openpyxl`, `bs4`, `adapters/` |
 | **Ports** | `backend/src/ports/` | Python stdlib, `core/` entities | Concrete adapters, HTTP/DB libraries |
 | **Adapters** | `backend/src/adapters/` | `core/`, `ports/`, infrastructure libraries | Other adapters (except composition roots) |
-| **Composition roots** | `backend/src/adapters/api/main.py`, `scripts/main.py` | Everything — they wire concrete adapters | Business logic |
+| **Composition roots** | `backend/src/adapters/api/main.py`, `scripts/main.py`, `scripts/enrich.py` | Everything — they wire concrete adapters | Business logic |
 
 - **Composition roots** are the only place allowed to know every adapter. `create_app()` injects
-  use cases via `app.dependency_overrides`; `scripts/main.py` wires the CLI pipeline.
+  use cases via `app.dependency_overrides`; `scripts/main.py` wires the scan pipeline and
+  `scripts/enrich.py` wires the resumable detail-enrichment pass.
 - **Ports are `typing.Protocol`** (structural typing). Use cases depend on ports, never on concrete
   adapters. Unit tests use fake ports, not mocks of framework internals.
 - **`test_architecture_boundary.py`** enforces core purity. If it fails, fix the import — never
@@ -124,12 +137,13 @@ graph TD
 | **Install / repair env** | `uv sync --extra dev` | Creates/repairs `.venv` from `uv.lock` |
 | **Backend dev server** | `make dev-backend` | Uvicorn on `:8000`, `/docs` enabled |
 | **CLI scanner** | `make run` | Scans Lille (59000 + 59800) and prints persisted listings |
+| **Detail enrichment CLI** | `make enrich` | Resumable detail pass for Lille; default 20/source, 7-day TTL, paced per portal |
 | **All backend tests** | `uv run --frozen --extra dev pytest backend/tests -q` | Fast, network-free |
 | **Targeted test** | `uv run --frozen --extra dev pytest backend/tests/unit/test_scanner.py::test_name` | TDD loop |
 | **Coverage** | `make test-cov` | Terminal report; 88% total baseline |
 | **Lint** | `uv run --frozen --extra dev ruff check .` | Zero findings required |
 | **Format** | `uv run --frozen --extra dev ruff format .` | `--check` in CI |
-| **Typecheck** | `uv run --frozen --extra dev mypy backend/src` | Strict, 31 source files |
+| **Typecheck** | `uv run --frozen --extra dev mypy backend/src` | Strict, 36 source files |
 | **Frontend dev server** | `cd frontend && npm run dev` | Vite on `:3000`, proxies `/api` → `:8000` |
 | **Frontend type/build gate** | `cd frontend && npm run build` | Runs `tsc && vite build` |
 | **Health check** | `curl -s http://localhost:8000/api/health` | Expects `{"status":"ok"}` |
@@ -138,7 +152,7 @@ graph TD
 `npm run build` is the enforced frontend gate. When adding Vitest, add `npm test` and document it
 here — do not claim tests exist before they do.
 
-**Make targets available**: `app`, `run`, `dev-backend`, `dev-frontend`, `test`, `test-cov`,
+**Make targets available**: `app`, `run`, `enrich`, `dev-backend`, `dev-frontend`, `test`, `test-cov`,
 `lint`, `format`, `typecheck`. `make` uses `.venv/bin/...`; if a repo move breaks those shebangs,
 run `uv sync --extra dev` to repair the environment.
 
@@ -241,7 +255,7 @@ slice once `backend/tests/integration/` is populated. Never mix unit and integra
 `test_scan_properties_deduplicates_existing_external_ids`). Use `tmp_path` for Excel fixtures.
 
 **Coverage gate**: keep `backend/src/core/` and `backend/src/ports/` at **≥ 85%** (current baseline:
-core ≈ 97%, ports 100%, total 88%). New domain rules require a test and a TAD matrix row.
+core ≈ 94%, ports 100%, total 88%). New domain rules require a test and a TAD matrix row.
 
 Full protocol: [`.agents/rules/testing.md`](.agents/rules/testing.md).
 
@@ -277,7 +291,13 @@ Full contract: [`.agents/rules/documentation.md`](.agents/rules/documentation.md
 ## 8. Change Playbooks
 
 - **Endpoint**: schema + `from_entity` → use case → thin router → wire in `create_app()` → API test → update API contract.
-- **Portal scraper**: implement `ListingSourcePort` → normalize via `normalization.py` → register in a composition root → mocked-HTTP tests.
+- **Portal scraper**: implement `ListingSourcePort` (`fetch_raw_listings` + `map_raw_listing`) and
+  `ListingDetailSourcePort` (`fetch_detail` + `apply_detail`) → preserve complete summary payload →
+  persist structured detail separately (never raw ParuVendu HTML) → map via `normalization.py` →
+  register in composition roots → document in `docs/sources/` → mocked-HTTP tests.
+- **Detail enrichment**: implement/extend `ListingDetailSourcePort` on adapters → keep pacing,
+  batching, TTL, and blocked-source stop in `EnrichListingsUseCase` → persist raw detail then update
+  Excel → test with fake ports and mocked HTTP → update ADR-0005 / source docs if behavior changes.
 - **Persistence**: implement `PropertyRepositoryPort` → inject via `create_app(repository=...)` → `tmp_path` round-trip tests → ADR.
 - **Domain rule**: add the invariant to the entity/value object → test valid/invalid → add a TAD row → reuse from use cases.
 

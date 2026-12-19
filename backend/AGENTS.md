@@ -21,6 +21,7 @@ replace the root contract.
 | Install / repair env | `uv sync --extra dev` |
 | Dev server | `make dev-backend` (`uvicorn ... --reload --port 8000`) |
 | CLI scanner | `make run` |
+| Detail enrichment CLI | `make enrich` |
 | All tests | `uv run --frozen --extra dev pytest backend/tests -q` |
 | Unit tests only | `uv run --frozen --extra dev pytest backend/tests/unit -q` |
 | Targeted test | `uv run --frozen --extra dev pytest backend/tests/unit/test_scanner.py::test_name` |
@@ -41,17 +42,20 @@ If the repo is moved, stale `.venv` shebangs cause `bad interpreter` errors. Fix
 backend/src/
 ├── core/
 │   ├── entities/property.py        # PropertyEntity, ValuationEntity, DealScore
+│   ├── entities/investment.py      # InvestmentProfile, PriceHistoryEntry
+│   ├── entities/raw_listing.py     # RawListing summary + structured detail fields
 │   ├── entities/value_objects.py   # Price, SurfaceArea, Coordinates, enums
-│   ├── errors.py                   # DomainError hierarchy
+│   ├── errors.py                   # DomainError, ScrapingError, PortalBlockedError
 │   └── use_cases/
 │       ├── scan_listings.py        # ScanFilter, ScanResult, ScanListingsUseCase
+│       ├── enrich_listings.py      # EnrichmentResult, EnrichListingsUseCase
 │       ├── evaluate_deal.py        # EvaluateDealUseCase, city benchmarks
 │       └── get_properties.py       # GetPropertiesUseCase
-├── ports/                          # typing.Protocol contracts only
+├── ports/                          # typing.Protocol contracts (listing, detail source, repo, raw, notification)
 └── adapters/
     ├── api/                        # FastAPI app factory, routers, Pydantic schemas
     ├── scrapers/                   # Bien'ici, ParuVendu, Notaires, normalization
-    ├── storage/                    # ExcelPropertyRepository
+    ├── storage/                    # ExcelPropertyRepository, JsonlRawListingRepository
     └── notifications/              # InMemoryNotificationAdapter
 ```
 
@@ -96,8 +100,11 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 - Define contracts with `typing.Protocol` + `@runtime_checkable`; methods are `async` when the
   implementation performs I/O.
 - Ports import domain entities for signatures. They never import adapters or concrete libraries.
-- Prefer a typed core query DTO over `object`. `ListingSourcePort.fetch_listings` accepts the core
-  `ScanFilter` (imported under `TYPE_CHECKING` to avoid a runtime cycle) rather than `object`.
+- Prefer a typed core query DTO over `object`. `ListingSourcePort.fetch_raw_listings` accepts the
+  core `ScanFilter` (imported under `TYPE_CHECKING` to avoid a runtime cycle) rather than `object`,
+  and its paired `map_raw_listing` returns a domain entity or `None`.
+- `ListingDetailSourcePort` exposes `source_name`, `detail_delay_seconds`, `fetch_detail(raw)` and
+  `apply_detail(raw, entity)` so enrichment is separate from summary scanning.
 - Adding a method to a port requires updating every adapter and its tests in the same change.
 
 ---
@@ -123,19 +130,32 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 
 ### Scraper adapters (`adapters/scrapers/`)
 
-- Implement `ListingSourcePort`; return normalized `PropertyEntity` objects.
+- Implement `ListingSourcePort` with two stages: `fetch_raw_listings` returns complete portal
+  payloads as `RawListing` (preserve every field), and `map_raw_listing` normalizes one record into
+  a `PropertyEntity` or `None`.
+- Implement `ListingDetailSourcePort` for resumable enrichment: `fetch_detail` returns `raw.with_detail(...)`
+  with a structured payload (ParuVendu must never store raw HTML), raises `PortalBlockedError` on
+  captcha/throttling and `ScrapingError` on other failures; `apply_detail` merges into the profile.
+  Keep pacing/batching/TTL in `EnrichListingsUseCase`, not adapters.
+- Never discard portal fields in the raw loader; document the observed payload fields and supported
+  retrieval filters in `docs/sources/{source}.md` and keep them in sync with fixtures.
 - Reuse `normalization.py` helpers (`clean_html_text`, safe parsers, keyword extraction). Do not
   duplicate parsing rules across portals.
 - Wrap expected transport/parse failures in `ScrapingError` with portal context; let unexpected bugs
   surface.
-- Register the adapter in the composition root; tests mock HTTP and never hit the network.
+- Register the adapter in the composition roots (`api/main.py` if needed, `scripts/main.py`, and
+  `scripts/enrich.py`); tests mock HTTP and never hit the network.
 
 ### Storage adapter (`adapters/storage/`)
 
-- Implement `PropertyRepositoryPort`. Excel is the current default; keep it replaceable.
+- Implement `PropertyRepositoryPort`. Excel is the current normalized store; keep it replaceable.
 - Use `tmp_path` in tests. Never write to `data/properties.xlsx` during tests.
-- Preserve deduplication by `external_id` and the column contract in `EXCEL_COLUMNS`; schema changes
-  require a migration note/ADR and updated round-trip tests.
+- Preserve deduplication by `external_id` and the column contract in `EXCEL_COLUMNS` (ending with
+  `investment_json` for the structured profile); `update_properties` updates matching rows in place.
+  Schema changes require a migration note/ADR and updated round-trip tests.
+- `JsonlRawListingRepository` implements `RawListingRepositoryPort` for complete raw summary payloads
+  plus separate structured detail fields (`data/raw/{source}.jsonl`, append-only, latest-wins on
+  read while preserving detail). Use `tmp_path` in tests.
 
 ### Notification adapter (`adapters/notifications/`)
 
@@ -165,8 +185,8 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 - **Integration** (`backend/tests/integration/`, currently empty): one real vertical slice (use case
   → adapter) using fixtures; no network in CI.
 - **Naming**: `test_<scenario>_<expected_outcome>`.
-- **Coverage**: ≥85% on `core/` and `ports/`; total baseline 88%. New domain behavior needs a test
-  and a `docs/test-matrices/traceability-matrix.md` row.
+- **Coverage**: ≥85% on `core/` and `ports/`; total baseline 88%, core ≈94%, ports 100%. New domain
+  behavior needs a test and a `docs/test-matrices/traceability-matrix.md` row.
 - Run the targeted test first while iterating, then the full suite before reporting done.
 
 ---

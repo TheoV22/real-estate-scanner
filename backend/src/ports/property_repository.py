@@ -18,6 +18,10 @@ class PropertyRepositoryPort(Protocol):
         """Persist new property entities and return count saved."""
         ...
 
+    async def update_properties(self, properties: list[PropertyEntity]) -> int:
+        """Update existing entities (matched by external_id) and return count updated."""
+        ...
+
     async def list_properties(
         self,
         city: str | None = None,

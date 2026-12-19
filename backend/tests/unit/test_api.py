@@ -7,64 +7,88 @@ from backend.src.adapters.api.main import create_app
 from backend.src.adapters.notifications.in_memory import InMemoryNotificationAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
 from backend.src.core.entities.property import PropertyEntity
+from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
 
+def _raw_listing(entity: PropertyEntity) -> RawListing:
+    return RawListing(
+        source=entity.source,
+        external_id=entity.external_id,
+        url=entity.url,
+        payload={"entity": entity},
+    )
+
+
+def _map_raw_listing(raw: RawListing) -> PropertyEntity | None:
+    entity = raw.payload.get("entity")
+    return entity if isinstance(entity, PropertyEntity) else None
+
+
 class _StaticListingSource:
     """Network-free source returning one listing for the requested scope."""
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
         postal_code = (scan_filter.postal_codes or ("69001",))[0]
         city = scan_filter.city or "Lyon"
-        return [
-            PropertyEntity(
-                id=f"static-{postal_code}",
-                source="fake",
-                external_id=f"static-{postal_code}",
-                title=f"Listing {city} {postal_code}",
-                property_type=PropertyType.APARTMENT,
-                price=Price(200000.0),
-                surface=SurfaceArea(50.0),
-                city=city,
-                postal_code=postal_code,
-                url=f"https://example.com/{postal_code}",
-            )
-        ]
+        entity = PropertyEntity(
+            id=f"static-{postal_code}",
+            source="fake",
+            external_id=f"static-{postal_code}",
+            title=f"Listing {city} {postal_code}",
+            property_type=PropertyType.APARTMENT,
+            price=Price(200000.0),
+            surface=SurfaceArea(50.0),
+            city=city,
+            postal_code=postal_code,
+            url=f"https://example.com/{postal_code}",
+        )
+        return [_raw_listing(entity)]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return _map_raw_listing(raw)
 
 
 class _UnscopedListingSource:
     """Returns one in-scope and one out-of-scope listing regardless of the filter."""
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
         return [
-            PropertyEntity(
-                id="lille-59000",
-                source="fake",
-                external_id="lille-59000",
-                title="Lille listing",
-                property_type=PropertyType.APARTMENT,
-                price=Price(200000.0),
-                surface=SurfaceArea(50.0),
-                city="Lille",
-                postal_code="59000",
-                url="https://example.com/lille",
+            _raw_listing(
+                PropertyEntity(
+                    id="lille-59000",
+                    source="fake",
+                    external_id="lille-59000",
+                    title="Lille listing",
+                    property_type=PropertyType.APARTMENT,
+                    price=Price(200000.0),
+                    surface=SurfaceArea(50.0),
+                    city="Lille",
+                    postal_code="59000",
+                    url="https://example.com/lille",
+                )
             ),
-            PropertyEntity(
-                id="paris-75001",
-                source="fake",
-                external_id="paris-75001",
-                title="Paris listing",
-                property_type=PropertyType.APARTMENT,
-                price=Price(400000.0),
-                surface=SurfaceArea(50.0),
-                city="Paris",
-                postal_code="75001",
-                url="https://example.com/paris",
+            _raw_listing(
+                PropertyEntity(
+                    id="paris-75001",
+                    source="fake",
+                    external_id="paris-75001",
+                    title="Paris listing",
+                    property_type=PropertyType.APARTMENT,
+                    price=Price(400000.0),
+                    surface=SurfaceArea(50.0),
+                    city="Paris",
+                    postal_code="75001",
+                    url="https://example.com/paris",
+                )
             ),
         ]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return _map_raw_listing(raw)
 
 
 @pytest.fixture
@@ -131,24 +155,29 @@ def test_trigger_scan_and_fetch_properties(client: TestClient):
 class _LocationEchoSource:
     """Network-free source returning one listing per requested postal code."""
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
         city = scan_filter.city or "Unknown"
         codes = scan_filter.postal_codes or ("00000",)
         return [
-            PropertyEntity(
-                id=f"echo-{code}",
-                source="fake",
-                external_id=f"echo-{code}",
-                title=f"Listing {city} {code}",
-                property_type=PropertyType.APARTMENT,
-                price=Price(200000.0),
-                surface=SurfaceArea(50.0),
-                city=city,
-                postal_code=code,
-                url=f"https://example.com/{code}",
+            _raw_listing(
+                PropertyEntity(
+                    id=f"echo-{code}",
+                    source="fake",
+                    external_id=f"echo-{code}",
+                    title=f"Listing {city} {code}",
+                    property_type=PropertyType.APARTMENT,
+                    price=Price(200000.0),
+                    surface=SurfaceArea(50.0),
+                    city=city,
+                    postal_code=code,
+                    url=f"https://example.com/{code}",
+                )
             )
             for code in codes
         ]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return _map_raw_listing(raw)
 
 
 def test_scan_lille_and_filter_properties_by_postal_codes(tmp_path: Path):
@@ -206,3 +235,36 @@ def test_scan_rejects_malformed_postal_code(client: TestClient):
     response = client.post("/api/scan", json={"city": "Lille", "postal_codes": ["59"]})
 
     assert response.status_code == 422
+
+
+def test_property_response_matches_frontend_contract(client: TestClient):
+    scan_resp = client.post("/api/scan", json={"city": "Lyon", "limit": 10})
+    assert scan_resp.status_code == 200
+
+    properties = client.get("/api/properties").json()
+    assert properties
+    assert set(properties[0]) == {
+        "id",
+        "source",
+        "external_id",
+        "title",
+        "property_type",
+        "price",
+        "surface",
+        "price_per_sqm",
+        "city",
+        "postal_code",
+        "url",
+        "rooms",
+        "bedrooms",
+        "description",
+        "energy_grade",
+        "images",
+        "valuation",
+        "investment",
+        "created_at",
+    }
+    investment = properties[0]["investment"]
+    assert investment["price_history"] == []
+    assert investment["is_coprop"] is None
+    assert investment["energy_grade"] == "UNKNOWN"

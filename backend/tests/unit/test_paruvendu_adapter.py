@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from backend.src.adapters.scrapers.paruvendu import ParuVenduAdapter
+from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import ContactType, EnergyGrade, PropertyType
 from backend.src.core.use_cases.scan_listings import ScanFilter
 
@@ -133,6 +134,47 @@ def test_paruvendu_parse_listing_page_handles_private_house_and_absolute_url():
     assert prop.url == "https://www.paruvendu.fr/t/vente/lille-59000/1298689327A1KIVHMN000"
 
 
+def test_paruvendu_parse_raw_listing_page_preserves_every_card_field():
+    adapter = ParuVenduAdapter()
+    raw_listings = adapter.parse_raw_listing_page(
+        f"<html><body>{SAMPLE_CARD}</body></html>", "59000"
+    )
+
+    assert len(raw_listings) == 1
+    raw = raw_listings[0]
+    assert raw.source == "paruvendu"
+    assert raw.external_id == "1290310928"
+    assert raw.url == "https://www.paruvendu.fr/immobilier/vente/appartement/1290310928A1KIVHAP000"
+    assert raw.payload["card_id"] == "1290310928"
+    assert raw.payload["price"] == 389000.0
+    assert raw.payload["surface"] == 97.0
+    assert raw.payload["data_attributes"]["data-id"] == "1290310928"
+    assert raw.payload["card_html"].startswith("<div")
+    assert raw.payload["card_text"]
+    assert raw.payload["anchors"]
+    assert raw.payload["energy_grade"] == "D"
+    assert raw.payload["energy_consumption"] == 247.0
+
+
+def test_paruvendu_map_raw_listing_builds_entity_from_payload():
+    adapter = ParuVenduAdapter()
+    raw = adapter.parse_raw_listing_page(f"<html><body>{SAMPLE_CARD}</body></html>", "59000")[0]
+
+    prop = adapter.map_raw_listing(raw)
+
+    assert prop is not None
+    assert prop.external_id == "1290310928"
+    assert prop.price.amount == 389000.0
+    assert prop.surface.square_meters == 97.0
+
+
+def test_paruvendu_map_raw_listing_ignores_other_sources():
+    adapter = ParuVenduAdapter()
+    raw = RawListing(source="bienici", external_id="ad-1", payload={})
+
+    assert adapter.map_raw_listing(raw) is None
+
+
 def test_paruvendu_skips_cards_with_missing_or_invalid_fields():
     adapter = ParuVenduAdapter()
     bad_card = """
@@ -207,3 +249,137 @@ async def test_paruvendu_fetch_without_postal_code_returns_no_listings(monkeypat
     adapter = ParuVenduAdapter()
 
     assert await adapter.fetch_listings(ScanFilter(city="Lille")) == []
+
+
+DETAIL_HTML = """
+<html><body>
+  <h1>Appartement T3 56 m² avec cave à Lille</h1>
+  <div id="txtAnnonceTrunc">
+    Profitez d'un appartement de type 3 en dernier étage avec balcon et vue dégagée.
+    Chauffage électrique individuel, travaux à prévoir.
+  </div>
+  <ul>
+    <li><span class="uppercase">Nombre de pièces</span><span>3 pièces</span></li>
+    <li><span class="uppercase">Surface</span><span>56m2 environ</span></li>
+    <li><span class="uppercase">Nombre de chambres</span><span>2 chambres</span></li>
+    <li><span class="uppercase">Général</span><span>Etage : 4</span></li>
+    <li><span class="uppercase">Annexes</span><span>Cave</span></li>
+    <li><span class="uppercase">Balcon / Terrasse</span></li>
+    <li><span class="uppercase">Réf. annonce</span><span>ParuVendu 830039679374</span></li>
+    <li><span class="uppercase">Mise à jour</span><span>19/12/2026 à 14:57</span></li>
+  </ul>
+  <div class="DPE_greyPadd">
+    <div class="DPE_consEnerNote NoteEnerg_F">F</div>
+    <div class="DPE_consEnerTxt">Classe Énergie <span>405 kWh/m² an</span></div>
+    <div class="DPE_effSerreNote NoteGES2022_C">C</div>
+    <div class="DPE_effSerreTxt">9 kg CO2/m² an</div>
+    <p>Fait le : 15/01/2024</p>
+  </div>
+  <p>Honoraires à la charge du Vendeur</p>
+  <p>Bien En copropriété : oui</p>
+  <p>Nombre de lots de la copropriété : 60</p>
+  <p>Montant moyen des Charges annuelles : 1200 €</p>
+  <p>Procédure sur le Syndicat des copropriétaires : non</p>
+  <a href="/immobilier/pro/agence-test/">Mon Agence Lille</a>
+  <div id="detail_contactvend_mail" class="fcbx_contactAnnonceur_Pro">Envoyer un message</div>
+  <img src="https://img.paruvendu.fr/media_ext/_https_/example/photo-detail.jpg?func=crop&w=1000" />
+</body></html>
+"""
+
+
+def test_paruvendu_parse_detail_html_extracts_structured_investment_data():
+    adapter = ParuVenduAdapter()
+    detail = adapter.parse_detail_html(DETAIL_HTML)
+
+    assert detail["reference"] == "830039679374"
+    assert detail["description"].startswith("Profitez d'un appartement")
+    assert detail["updated_at"] == "2026-12-19T14:57:00+00:00"
+    assert detail["fees_charged_to"] == "Vendeur"
+    assert detail["copro"] == {
+        "is_coprop": True,
+        "lots_count": 60,
+        "annual_charges": 1200.0,
+        "has_procedure": False,
+        "procedure_details": None,
+    }
+    chars = detail["characteristics"]
+    assert chars["rooms"] == 3
+    assert chars["bedrooms"] == 2
+    assert chars["surface"] == 56.0
+    assert chars["floor"] == 4
+    assert chars["has_balcony"] is True
+    assert chars["has_cellar"] is True
+    assert detail["energy"] == {
+        "grade": "F",
+        "consumption": 405.0,
+        "ghg_grade": "C",
+        "ghg_emission": 9.0,
+        "dpe_date": "2024-01-15",
+    }
+    assert detail["contact"]["agency_name"] == "Mon Agence Lille"
+    assert detail["contact"]["seller_type"] == "agency"
+    assert detail["contact"]["has_email"] is True
+    assert detail["images"] == [
+        "https://img.paruvendu.fr/media_ext/_https_/example/photo-detail.jpg?func=crop&w=1000"
+    ]
+
+
+def test_paruvendu_apply_detail_merges_investment_into_entity():
+    from datetime import UTC, datetime
+
+    adapter = ParuVenduAdapter()
+    entity = adapter.parse_listing_page(f"<html><body>{SAMPLE_CARD}</body></html>", "59000")[0]
+    raw = adapter.parse_raw_listing_page(f"<html><body>{SAMPLE_CARD}</body></html>", "59000")[0]
+    fetched_at = datetime(2026, 12, 19, 15, 0, tzinfo=UTC)
+    detailed = raw.with_detail(adapter.parse_detail_html(DETAIL_HTML), fetched_at=fetched_at)
+
+    enriched = adapter.apply_detail(detailed, entity)
+
+    assert enriched.investment.detail_fetched_at == fetched_at
+    assert enriched.investment.reference == "830039679374"
+    assert enriched.investment.is_coprop is True
+    assert enriched.investment.coprop_lots_count == 60
+    assert enriched.investment.coprop_annual_charges == 1200.0
+    assert enriched.investment.charges_monthly == 100.0
+    assert enriched.investment.coprop_has_procedure is False
+    assert enriched.investment.fees_charged_to == "seller"
+    assert enriched.investment.energy_grade == EnergyGrade.F
+    assert enriched.investment.energy_consumption == 405.0
+    assert enriched.investment.ghg_emission == 9.0
+    assert enriched.investment.dpe_date == "2024-01-15"
+    assert enriched.investment.seller_type == "agency"
+    assert enriched.investment.agency_name == "Mon Agence Lille"
+    assert enriched.investment.has_balcony is True
+    assert enriched.investment.has_cellar is True
+    assert enriched.coprop_lots_count == 60
+    assert enriched.charges_monthly == 100.0
+    assert enriched.is_coprop is True
+    assert enriched.has_renovation_potential is True
+    assert "photo-detail.jpg" in enriched.images[0]
+
+
+@pytest.mark.asyncio
+async def test_paruvendu_fetch_detail_raises_portal_blocked_on_captcha(monkeypatch):
+    from backend.src.core.errors import PortalBlockedError
+
+    class _CaptchaClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, **kwargs):
+            return httpx.Response(
+                200, text="<html><title>Veuillez compléter le captcha</title></html>"
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", _CaptchaClient)
+    adapter = ParuVenduAdapter()
+    raw = adapter.parse_raw_listing_page(f"<html><body>{SAMPLE_CARD}</body></html>", "59000")[0]
+
+    with pytest.raises(PortalBlockedError):
+        await adapter.fetch_detail(raw)

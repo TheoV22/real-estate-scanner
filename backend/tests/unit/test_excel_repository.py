@@ -136,3 +136,58 @@ async def test_list_properties_city_filter_is_exact(temp_excel_path: Path):
     results = await repo.list_properties(city="lille")
 
     assert [p.external_id for p in results] == ["lille"]
+
+
+@pytest.mark.asyncio
+async def test_excel_repository_persists_investment_and_updates_existing_row(
+    temp_excel_path: Path,
+):
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from backend.src.core.entities.investment import InvestmentProfile, PriceHistoryEntry
+    from backend.src.core.entities.value_objects import HeatingType
+
+    repo = ExcelPropertyRepository(file_path=temp_excel_path)
+    prop = _location_property("detail-1", "Lille", "59000")
+    investment = InvestmentProfile(
+        detail_fetched_at=datetime(2026, 12, 18, 10, 0, tzinfo=UTC),
+        reference="REF-42",
+        is_coprop=True,
+        coprop_lots_count=24,
+        coprop_annual_charges=1200.0,
+        charges_monthly=100.0,
+        coprop_has_procedure=False,
+        energy_grade=EnergyGrade.F,
+        dpe_date="2026-12-01",
+        heating_type=HeatingType.INDIVIDUAL_ELECTRIC,
+        has_fiber=True,
+        price_history=(PriceHistoryEntry(price=249000.0, variation="BAISSE"),),
+    )
+    enriched = replace(
+        prop,
+        investment=investment,
+        description="Detail description",
+        charges_monthly=100.0,
+        is_coprop=True,
+        coprop_lots_count=24,
+    )
+
+    assert await repo.save_properties([enriched]) == 1
+    fetched = await repo.get_by_id("detail-1")
+    assert fetched is not None
+    assert fetched.investment.reference == "REF-42"
+    assert fetched.investment.is_coprop is True
+    assert fetched.investment.coprop_lots_count == 24
+    assert fetched.investment.price_history[0].price == 249000.0
+    assert fetched.description == "Detail description"
+
+    updated = replace(
+        enriched,
+        investment=replace(investment, reference="REF-43", coprop_lots_count=30),
+    )
+    assert await repo.update_properties([updated]) == 1
+    reloaded = await repo.list_properties()
+    assert len(reloaded) == 1
+    assert reloaded[0].investment.reference == "REF-43"
+    assert reloaded[0].investment.coprop_lots_count == 30

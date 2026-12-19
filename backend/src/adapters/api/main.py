@@ -12,10 +12,12 @@ from backend.src.adapters.scrapers.bienici import BienIciAdapter
 from backend.src.adapters.scrapers.notaires import NotairesAdapter
 from backend.src.adapters.scrapers.paruvendu import ParuVenduAdapter
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
+from backend.src.adapters.storage.jsonl_raw_repository import JsonlRawListingRepository
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.get_properties import GetPropertiesUseCase
 from backend.src.core.use_cases.scan_listings import ScanListingsUseCase
 from backend.src.ports.listing_source import ListingSourcePort
+from backend.src.ports.raw_listing_repository import RawListingRepositoryPort
 
 
 def create_app(
@@ -23,6 +25,7 @@ def create_app(
     scanner_use_case: ScanListingsUseCase | None = None,
     get_properties_use_case: GetPropertiesUseCase | None = None,
     evaluator: EvaluateDealUseCase | None = None,
+    raw_repository: RawListingRepositoryPort | None = None,
 ) -> FastAPI:
     """Application factory wiring hexagonal dependencies."""
     app = FastAPI(
@@ -54,6 +57,7 @@ def create_app(
             repository=repo,
             evaluator=eval_uc,
             notifier=notifier,
+            raw_repository=raw_repository or JsonlRawListingRepository(),
         )
 
     app.dependency_overrides[get_properties_service] = lambda: get_uc

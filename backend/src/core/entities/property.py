@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from backend.src.core.entities.investment import InvestmentProfile
 from backend.src.core.entities.value_objects import (
     BuildingCondition,
     ContactType,
@@ -130,6 +131,9 @@ class PropertyEntity:
     images: list[str] = field(default_factory=list)
     features: list[str] = field(default_factory=list)
     extra_attributes: dict[str, Any] = field(default_factory=dict)
+
+    # Investment enrichment collected from summary + detail pages
+    investment: InvestmentProfile = field(default_factory=InvestmentProfile)
 
     # Valuation, Temporal metadata & Schema Version
     valuation: ValuationEntity | None = None
@@ -335,6 +339,7 @@ class PropertyEntity:
             "photos_count": self.photos_count,
             "description": self.description,
             "extra_attributes": self.extra_attributes,
+            "investment": self.investment.to_dict(),
             "published_at": self.published_at.isoformat() if self.published_at else None,
             "scanned_at": self.scanned_at.isoformat(),
             "created_at": self.created_at.isoformat(),

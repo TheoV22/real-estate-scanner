@@ -21,7 +21,7 @@
 Never mix unit and integration concerns in one file. Domain tests must be fast and free of network,
 disk, and clock dependencies.
 
-Current baseline: **36 unit tests** in `backend/tests/unit/`; `backend/tests/integration/` is empty
+Current baseline: **93 unit tests** in `backend/tests/unit/`; `backend/tests/integration/` is empty
 and reserved for real vertical slices.
 
 ---
@@ -41,8 +41,10 @@ and reserved for real vertical slices.
 
 ## 4. Mocking Strategy
 
-- **Unit tests**: fake the **Port** (`ListingSourcePort`, `PropertyRepositoryPort`,
-  `NotificationPort`) or mock `httpx` responses. Never mock framework internals.
+- **Unit tests**: fake the **Port** (`ListingSourcePort`, `ListingDetailSourcePort`,
+  `PropertyRepositoryPort`, `RawListingRepositoryPort`, `NotificationPort`) or mock `httpx`
+  responses. Never mock framework internals. Use `tmp_path` for JSONL raw-store tests and `asyncio`
+  sleep injection for enrichment pacing tests.
 - **API tests**: inject a use case or a temp repository through `create_app(...)`; override
   dependencies when needed.
 - **Forbidden**: live network calls, writing to the real Excel file, sleeping, or relying on test
@@ -67,7 +69,7 @@ class FakeRepository:
 
 ## 5. Coverage Gate
 
-- **≥ 85%** on `backend/src/core/` and `backend/src/ports/` (current: core ≈ 97%, ports 100%).
+- **≥ 85%** on `backend/src/core/` and `backend/src/ports/` (current: core ≈ 94%, ports 100%).
 - Total baseline: 88%.
 - Every domain invariant/business rule must have an explicit test and a row in
   `docs/test-matrices/traceability-matrix.md`.

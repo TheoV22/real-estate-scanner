@@ -4,12 +4,13 @@ import logging
 from dataclasses import dataclass, replace
 
 from backend.src.core.entities.property import PropertyEntity
-from backend.src.core.entities.value_objects import normalize_postal_code
+from backend.src.core.entities.value_objects import PropertyType, normalize_postal_code
 from backend.src.core.errors import ScrapingError
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.ports.listing_source import ListingSourcePort
 from backend.src.ports.notification import NotificationPort
 from backend.src.ports.property_repository import PropertyRepositoryPort
+from backend.src.ports.raw_listing_repository import RawListingRepositoryPort
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,26 @@ class ScanFilter:
         requested.discard("")
         return normalize_postal_code(postal_code) in requested
 
+    def matches_listing(self, listing: PropertyEntity) -> bool:
+        """Return whether a normalized listing satisfies every requested criterion.
+
+        Adapters may pre-filter to limit traffic, but this method is the authoritative
+        gate so no out-of-scope or out-of-budget listing reaches valuation/persistence.
+        """
+        if not self.matches_postal_code(listing.postal_code):
+            return False
+        if self.min_price is not None and listing.price.amount < self.min_price:
+            return False
+        if self.max_price is not None and listing.price.amount > self.max_price:
+            return False
+        if self.min_surface is not None and listing.surface.square_meters < self.min_surface:
+            return False
+        if self.property_type:
+            wanted = PropertyType.from_string(self.property_type)
+            if wanted != PropertyType.OTHER and listing.property_type != wanted:
+                return False
+        return True
+
 
 @dataclass(frozen=True)
 class ScanResult:
@@ -78,30 +99,32 @@ class ScanListingsUseCase:
         repository: PropertyRepositoryPort,
         evaluator: EvaluateDealUseCase,
         notifier: NotificationPort | None = None,
+        raw_repository: RawListingRepositoryPort | None = None,
     ) -> None:
         self._sources = listing_sources
         self._repo = repository
         self._evaluator = evaluator
         self._notifier = notifier
+        self._raw_repo = raw_repository
 
     async def execute(self, criteria: ScanFilter) -> ScanResult:
         fetched_listings = await self._fetch_all_sources(criteria)
-        raw_listings = [
-            prop for prop in fetched_listings if criteria.matches_postal_code(prop.postal_code)
+        in_scope_listings = [
+            listing for listing in fetched_listings if criteria.matches_listing(listing)
         ]
-        discarded = len(fetched_listings) - len(raw_listings)
+        discarded = len(fetched_listings) - len(in_scope_listings)
         if discarded:
             logger.info(
-                "Discarded %s listing(s) outside requested postal codes %s",
+                "Discarded %s listing(s) outside requested criteria %s",
                 discarded,
-                criteria.postal_codes,
+                criteria.postal_codes or criteria.city,
             )
         existing_ids = await self._repo.get_existing_ids()
 
         new_items: list[PropertyEntity] = []
         duplicate_count = 0
 
-        for prop in raw_listings:
+        for prop in in_scope_listings:
             if prop.external_id in existing_ids:
                 duplicate_count += 1
                 continue
@@ -115,7 +138,7 @@ class ScanListingsUseCase:
 
         high_yield_deals = [p for p in new_items if p.valuation and p.valuation.is_attractive]
         return ScanResult(
-            scanned_count=len(raw_listings),
+            scanned_count=len(in_scope_listings),
             new_count=len(new_items),
             duplicate_count=duplicate_count,
             high_yield_count=len(high_yield_deals),
@@ -128,7 +151,7 @@ class ScanListingsUseCase:
             for source in self._sources:
                 source_name = source.__class__.__name__
                 try:
-                    listings = await source.fetch_listings(target)
+                    raw_listings = await source.fetch_raw_listings(target)
                 except ScrapingError as exc:
                     logger.warning(
                         "Source %s failed for postal codes %s: %s",
@@ -137,7 +160,17 @@ class ScanListingsUseCase:
                         exc,
                     )
                     continue
-                all_listings.extend(listings)
+                if self._raw_repo and raw_listings:
+                    try:
+                        await self._raw_repo.save_raw_listings(raw_listings)
+                    except OSError as exc:
+                        logger.warning(
+                            "Failed to persist raw listings from %s: %s", source_name, exc
+                        )
+                for raw in raw_listings:
+                    prop = source.map_raw_listing(raw)
+                    if prop is not None:
+                        all_listings.append(prop)
         return all_listings
 
     @staticmethod

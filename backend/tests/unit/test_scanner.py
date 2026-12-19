@@ -3,18 +3,36 @@ import logging
 import pytest
 
 from backend.src.core.entities.property import PropertyEntity
+from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
 from backend.src.core.errors import ScrapingError
 from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
 
+def _raw_listing(entity: PropertyEntity) -> RawListing:
+    return RawListing(
+        source=entity.source,
+        external_id=entity.external_id,
+        url=entity.url,
+        payload={"entity": entity},
+    )
+
+
+def _map_raw_listing(raw: RawListing) -> PropertyEntity | None:
+    entity = raw.payload.get("entity")
+    return entity if isinstance(entity, PropertyEntity) else None
+
+
 class MockListingSourcePort:
     def __init__(self, listings: list[PropertyEntity]):
         self._listings = listings
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
-        return self._listings
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
+        return [_raw_listing(listing) for listing in self._listings]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return _map_raw_listing(raw)
 
 
 class MockPropertyRepositoryPort:
@@ -39,6 +57,34 @@ class MockNotificationPort:
     async def send_deal_alert(self, property_deal: PropertyEntity) -> bool:
         self.alerts.append(property_deal)
         return True
+
+
+class MockRawListingRepository:
+    def __init__(self):
+        self.saved: list[RawListing] = []
+
+    async def save_raw_listings(self, listings: list[RawListing]) -> int:
+        self.saved.extend(listings)
+        return len(listings)
+
+    async def get_raw_listing(self, source: str, external_id: str) -> RawListing | None:
+        for listing in self.saved:
+            if listing.source == source and listing.external_id == external_id:
+                return listing
+        return None
+
+    async def list_raw_listings(self, source: str | None = None) -> list[RawListing]:
+        if source is None:
+            return list(self.saved)
+        return [listing for listing in self.saved if listing.source == source]
+
+
+class UnmappableListingSource:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
+        return [RawListing(source="fake", external_id="unmappable", payload={"raw": True})]
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return None
 
 
 @pytest.mark.asyncio
@@ -99,9 +145,12 @@ class RecordingListingSource:
     def __init__(self) -> None:
         self.received_filters: list[ScanFilter] = []
 
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
         self.received_filters.append(scan_filter)
         return []
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return None
 
 
 def test_scan_filter_normalizes_and_deduplicates_location_inputs():
@@ -109,6 +158,23 @@ def test_scan_filter_normalizes_and_deduplicates_location_inputs():
 
     assert criteria.city == "Lille"
     assert criteria.postal_codes == ("59000", "59800")
+
+
+@pytest.mark.asyncio
+async def test_scan_persists_raw_listings_even_when_normalization_fails():
+    raw_repo = MockRawListingRepository()
+    scanner = ScanListingsUseCase(
+        listing_sources=[UnmappableListingSource()],
+        repository=MockPropertyRepositoryPort(),
+        evaluator=EvaluateDealUseCase(),
+        raw_repository=raw_repo,
+    )
+
+    result = await scanner.execute(ScanFilter(city="Lille"))
+
+    assert result.scanned_count == 0
+    assert [raw.external_id for raw in raw_repo.saved] == ["unmappable"]
+    assert raw_repo.saved[0].payload == {"raw": True}
 
 
 @pytest.mark.asyncio
@@ -178,6 +244,82 @@ async def test_scan_discards_listings_outside_requested_postal_codes():
     assert [p.postal_code for p in repo.saved_properties] == ["59000"]
 
 
+def test_scan_filter_matches_listing_applies_price_surface_type_and_postal_scope():
+    criteria = ScanFilter(
+        postal_codes=("59000",),
+        min_price=100000.0,
+        max_price=300000.0,
+        min_surface=40.0,
+        property_type="house",
+    )
+    matching = PropertyEntity(
+        id="prop-match",
+        source="fake",
+        external_id="match",
+        title="Maison Lille",
+        property_type=PropertyType.HOUSE,
+        price=Price(200000.0),
+        surface=SurfaceArea(80.0),
+        city="Lille",
+        postal_code="59000",
+        url="https://example.com/match",
+    )
+    too_cheap = PropertyEntity(
+        id="prop-cheap",
+        source="fake",
+        external_id="cheap",
+        title="Maison Lille",
+        property_type=PropertyType.HOUSE,
+        price=Price(90000.0),
+        surface=SurfaceArea(80.0),
+        city="Lille",
+        postal_code="59000",
+        url="https://example.com/cheap",
+    )
+    too_small = PropertyEntity(
+        id="prop-small",
+        source="fake",
+        external_id="small",
+        title="Maison Lille",
+        property_type=PropertyType.HOUSE,
+        price=Price(200000.0),
+        surface=SurfaceArea(30.0),
+        city="Lille",
+        postal_code="59000",
+        url="https://example.com/small",
+    )
+    wrong_type = PropertyEntity(
+        id="prop-flat",
+        source="fake",
+        external_id="flat",
+        title="Appartement Lille",
+        property_type=PropertyType.APARTMENT,
+        price=Price(200000.0),
+        surface=SurfaceArea(80.0),
+        city="Lille",
+        postal_code="59000",
+        url="https://example.com/flat",
+    )
+    out_of_scope = PropertyEntity(
+        id="prop-paris",
+        source="fake",
+        external_id="paris",
+        title="Maison Paris",
+        property_type=PropertyType.HOUSE,
+        price=Price(200000.0),
+        surface=SurfaceArea(80.0),
+        city="Paris",
+        postal_code="75001",
+        url="https://example.com/paris",
+    )
+
+    assert criteria.matches_listing(matching) is True
+    assert criteria.matches_listing(too_cheap) is False
+    assert criteria.matches_listing(too_small) is False
+    assert criteria.matches_listing(wrong_type) is False
+    assert criteria.matches_listing(out_of_scope) is False
+
+
 @pytest.mark.asyncio
 async def test_scan_logs_and_keeps_partial_results_when_a_source_fails(caplog):
     failing = FailingListingSource()
@@ -213,5 +355,8 @@ async def test_scan_returns_empty_result_when_all_sources_fail(caplog):
 
 
 class FailingListingSource:
-    async def fetch_listings(self, scan_filter: ScanFilter) -> list[PropertyEntity]:
+    async def fetch_raw_listings(self, scan_filter: ScanFilter) -> list[RawListing]:
         raise ScrapingError("portal unavailable")
+
+    def map_raw_listing(self, raw: RawListing) -> PropertyEntity | None:
+        return None

@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from backend.src.adapters.scrapers.bienici import BienIciAdapter
+from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import ContactType, EnergyGrade, PropertyType
 from backend.src.core.use_cases.scan_listings import ScanFilter
 
@@ -202,6 +203,21 @@ def test_bienici_ml_features_and_serialization():
     assert data["source"] == "bienici"
 
 
+def test_bienici_map_raw_listing_preserves_complete_ad_payload():
+    adapter = BienIciAdapter()
+    ad = SAMPLE_BIENICI_RESPONSE["realEstateAds"][0]
+    raw = RawListing(source="bienici", external_id="ad-bienici-101", payload=ad)
+
+    prop = adapter.map_raw_listing(raw)
+
+    assert prop is not None
+    assert prop.external_id == "ad-bienici-101"
+    assert prop.price.amount == 249000.0
+    assert raw.payload["reference"] == "REF-101"
+    assert raw.payload["blurInfo"]["position"]["lat"] == 50.6292
+    assert raw.payload["adType"] == "buy"
+
+
 def test_bienici_select_zone_ids_prefers_city_type_for_postal_code():
     items = [
         {
@@ -336,6 +352,52 @@ async def test_bienici_fetch_listings_scopes_postal_code_and_skips_programmes(mo
 
 
 @pytest.mark.asyncio
+async def test_bienici_fetch_raw_listings_preserves_complete_ad(monkeypatch):
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None, **kwargs):
+            if "suggest.json" in str(url):
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "type": "city",
+                            "name": "Lille",
+                            "postalCodes": ["59000"],
+                            "zoneIds": ["-58404"],
+                        }
+                    ],
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "total": 1,
+                    "realEstateAds": [SAMPLE_BIENICI_RESPONSE["realEstateAds"][0]],
+                },
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
+    adapter = BienIciAdapter()
+
+    raw_listings = await adapter.fetch_raw_listings(ScanFilter(postal_codes=("59000",), limit=10))
+
+    assert len(raw_listings) == 1
+    raw = raw_listings[0]
+    assert raw.source == "bienici"
+    assert raw.external_id == "ad-bienici-101"
+    assert raw.payload == SAMPLE_BIENICI_RESPONSE["realEstateAds"][0]
+    assert raw.url == "https://www.bienici.com/annonce/ad-bienici-101"
+
+
+@pytest.mark.asyncio
 async def test_bienici_empty_payload_returns_no_listings(monkeypatch):
     class _EmptyClient:
         def __init__(self, *args, **kwargs):
@@ -366,3 +428,127 @@ async def test_bienici_empty_payload_returns_no_listings(monkeypatch):
     adapter = BienIciAdapter()
 
     assert await adapter.fetch_listings(ScanFilter(postal_codes=("59000",))) == []
+
+
+DETAIL_AD = {
+    **SAMPLE_BIENICI_RESPONSE["realEstateAds"][0],
+    "isInCondominium": True,
+    "annualCondominiumFees": 720,
+    "condominiumLotsQuantity": 24,
+    "isCondominiumInProcedure": False,
+    "condominiumDetailedProcedure": None,
+    "energyPerformanceDiagnosticDate": "2026-12-01",
+    "minEnergyConsumption": 500,
+    "maxEnergyConsumption": 900,
+    "heating": "radiateur électrique individuel",
+    "priceWithoutFees": 239423,
+    "feesChargedTo": "purchaser",
+    "isExclusiveSaleMandate": True,
+    "priceHasDecreased": True,
+    "hasGeorisquesMention": True,
+    "opticalFiberStatus": "deploye",
+    "hasParking": True,
+    "parkingPlacesQuantity": 1,
+    "hasGarage": True,
+    "garagesQuantity": 1,
+    "landSurfaceArea": 12,
+    "generatedTitle": "T3 rénové Lille Wazemmes",
+    "contactRelativeData": {
+        "agencyNameToDisplay": "IAD Lille",
+        "contactNameToDisplay": "IAD Lille",
+        "phoneToDisplay": "0600000000",
+        "hasEmailToDisplay": True,
+        "hasPhoneToDisplay": True,
+        "address": {"city": "Lille"},
+    },
+}
+
+
+def test_bienici_apply_detail_merges_investment_profile_and_mirrored_fields():
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    adapter = BienIciAdapter()
+    raw = RawListing(
+        source="bienici",
+        external_id="ad-bienici-101",
+        payload=SAMPLE_BIENICI_RESPONSE["realEstateAds"][0],
+    )
+    entity = adapter.map_raw_listing(raw)
+    assert entity is not None
+    fetched_at = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+    detailed = raw.with_detail(DETAIL_AD, fetched_at=fetched_at)
+
+    enriched = adapter.apply_detail(detailed, replace(entity, description=""))
+
+    assert enriched.investment.detail_fetched_at == fetched_at
+    assert enriched.investment.detail_url == "https://www.bienici.com/annonce/ad-bienici-101"
+    assert enriched.investment.is_exclusive is True
+    assert enriched.investment.is_coprop is True
+    assert enriched.investment.coprop_lots_count == 24
+    assert enriched.investment.coprop_annual_charges == 720.0
+    assert enriched.investment.charges_monthly == 60.0
+    assert enriched.investment.coprop_has_procedure is False
+    assert enriched.investment.price_without_fees == 239423.0
+    assert enriched.investment.fees_charged_to == "purchaser"
+    assert enriched.investment.price_reduced is True
+    assert enriched.investment.dpe_date == "2026-12-01"
+    assert enriched.investment.energy_cost_annual_min == 500.0
+    assert enriched.investment.energy_cost_annual_max == 900.0
+    assert enriched.investment.energy_cost_reference_year == 2026
+    assert enriched.investment.has_fiber is True
+    assert enriched.investment.has_parking is True
+    assert enriched.investment.parking_places == 1
+    assert enriched.investment.has_garage is True
+    assert enriched.investment.has_georisques_mention is True
+    assert enriched.investment.agency_name == "IAD Lille"
+    assert enriched.investment.agency_city == "Lille"
+    assert enriched.investment.seller_type == "agency"
+    assert enriched.investment.has_contact_email is True
+    assert enriched.investment.has_contact_phone is True
+    assert enriched.coprop_annual_charges == 720.0
+    assert enriched.charges_monthly == 60.0
+    assert enriched.is_coprop is True
+    assert enriched.coprop_lots_count == 24
+    assert enriched.parking_places == 1
+    assert enriched.description
+    assert enriched.images
+
+
+@pytest.mark.asyncio
+async def test_bienici_fetch_detail_requests_ad_json_and_attaches_payload(monkeypatch):
+    calls: list[dict[str, object]] = []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None, **kwargs):
+            calls.append({"url": str(url), "params": params or {}})
+            return httpx.Response(200, json=DETAIL_AD)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
+    adapter = BienIciAdapter()
+    raw = RawListing(
+        source="bienici",
+        external_id="ad-bienici-101",
+        payload=SAMPLE_BIENICI_RESPONSE["realEstateAds"][0],
+    )
+
+    detailed = await adapter.fetch_detail(raw)
+
+    assert calls == [
+        {
+            "url": "https://www.bienici.com/realEstateAd.json",
+            "params": {"id": "ad-bienici-101"},
+        }
+    ]
+    assert detailed.detail_payload == DETAIL_AD
+    assert detailed.detail_fetched_at is not None
+    assert raw.detail_payload is None

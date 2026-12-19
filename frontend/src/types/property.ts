@@ -4,6 +4,103 @@ export type EnergyGrade = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "UNKNOWN";
 
 export type DealScore = "EXCELLENT" | "HIGH_YIELD" | "FAIR" | "OVERPRICED" | "UNKNOWN";
 
+export type GHGGrade = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "UNKNOWN";
+
+export type HeatingType =
+  | "INDIVIDUAL_ELECTRIC"
+  | "INDIVIDUAL_GAS"
+  | "COLLECTIVE_GAS"
+  | "COLLECTIVE_ELECTRIC"
+  | "HEAT_PUMP"
+  | "OTHER"
+  | "UNKNOWN";
+
+export type BuildingCondition = "NEW" | "GOOD" | "TO_RENOVATE" | "UNKNOWN";
+
+export interface PriceHistoryEntry {
+  price: number;
+  date: string | null;
+  variation: string | null;
+  delta_amount: number | null;
+  delta_percentage: number | null;
+}
+
+export interface Investment {
+  detail_fetched_at: string | null;
+  detail_url: string | null;
+  reference: string | null;
+  mandate_reference: string | null;
+  is_exclusive: boolean | null;
+  price_without_fees: number | null;
+  agency_fees: number | null;
+  agency_fee_percentage: number | null;
+  fees_charged_to: string | null;
+  notary_fees: number | null;
+  notary_fees_payer: string | null;
+  charges_monthly: number | null;
+  coprop_annual_charges: number | null;
+  coprop_charges_per_lot: number | null;
+  property_tax_annual: number | null;
+  price_reduced: boolean | null;
+  price_history: PriceHistoryEntry[];
+  is_coprop: boolean | null;
+  coprop_lots_count: number | null;
+  coprop_occupied_lots_count: number | null;
+  coprop_has_procedure: boolean | null;
+  coprop_procedure_details: string | null;
+  coprop_syndic_name: string | null;
+  energy_grade: EnergyGrade;
+  energy_consumption: number | null;
+  ghg_grade: GHGGrade;
+  ghg_emission: number | null;
+  dpe_date: string | null;
+  energy_cost_annual_min: number | null;
+  energy_cost_annual_max: number | null;
+  energy_cost_reference_year: number | null;
+  heating_type: HeatingType;
+  work_to_do: boolean | null;
+  carrez_surface: number | null;
+  land_surface: number | null;
+  rooms: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  shower_rooms: number | null;
+  toilets: number | null;
+  floor: number | null;
+  total_floors: number | null;
+  construction_year: number | null;
+  building_condition: BuildingCondition;
+  exposure: string | null;
+  has_elevator: boolean | null;
+  has_balcony: boolean | null;
+  balcony_surface: number | null;
+  has_terrace: boolean | null;
+  terrace_surface: number | null;
+  has_garden: boolean | null;
+  garden_surface: number | null;
+  has_parking: boolean | null;
+  parking_places: number | null;
+  has_garage: boolean | null;
+  has_cellar: boolean | null;
+  is_furnished: boolean | null;
+  has_pool: boolean | null;
+  has_air_conditioning: boolean | null;
+  is_duplex: boolean | null;
+  is_studio: boolean | null;
+  has_fiber: boolean | null;
+  has_georisques_mention: boolean | null;
+  latitude: number | null;
+  longitude: number | null;
+  neighborhood: string | null;
+  proximity: string[];
+  is_address_exact: boolean | null;
+  agency_name: string | null;
+  agency_city: string | null;
+  seller_type: string | null;
+  has_contact_email: boolean | null;
+  has_contact_phone: boolean | null;
+}
+
 export interface Valuation {
   estimated_market_price_per_sqm: number;
   estimated_gross_yield: number;
@@ -30,6 +127,7 @@ export interface Property {
   energy_grade: EnergyGrade;
   images: string[];
   valuation?: Valuation | null;
+  investment?: Investment | null;
   created_at: string;
 }
 

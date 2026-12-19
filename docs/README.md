@@ -10,6 +10,10 @@
 | [`adr/0001-lille-location-focus.md`](adr/0001-lille-location-focus.md) | Why the frontend is Lille-only while the backend is location-agnostic |
 | [`adr/0002-no-mock-fallbacks-and-strict-postal-scoping.md`](adr/0002-no-mock-fallbacks-and-strict-postal-scoping.md) | Why mock fallbacks were removed and scans are strictly postal-code scoped |
 | [`adr/0003-portal-sources-rework.md`](adr/0003-portal-sources-rework.md) | Why PAP/Logic-Immo/SeLoger were dropped and Bien'ici/ParuVendu/Notaires were adopted |
+| [`adr/0004-raw-capture-and-slim-api.md`](adr/0004-raw-capture-and-slim-api.md) | Why raw portal payloads are stored in JSONL before mapping and the API exposes only a slim frontend contract (partially superseded by ADR-0005) |
+| [`adr/0005-detail-enrichment-and-investment-profile.md`](adr/0005-detail-enrichment-and-investment-profile.md) | Why detail enrichment is a separate resumable/polite pass, structured investment profile storage, and the additive nested `investment` API block |
+| [`sources/README.md`](sources/README.md) | Per-source endpoints, retrieval filters, raw payload structure, and field inventories |
+| [`sources/bienici.md`](sources/bienici.md), [`sources/paruvendu.md`](sources/paruvendu.md), [`sources/notaires.md`](sources/notaires.md) | Source contracts |
 | [`adr/template.md`](adr/template.md) | ADR skeleton; copy to `adr/XXXX-kebab-title.md` |
 
 Repository-level agent rules live in the root [`AGENTS.md`](../AGENTS.md),

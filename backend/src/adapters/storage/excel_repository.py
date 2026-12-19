@@ -1,5 +1,6 @@
 """Excel storage adapter implementing PropertyRepositoryPort."""
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,6 +10,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
+from backend.src.core.entities.investment import InvestmentProfile
 from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
 from backend.src.core.entities.value_objects import (
     ContactType,
@@ -53,6 +55,7 @@ EXCEL_COLUMNS = [
     "url",
     "created_at",
     "description",
+    "investment_json",
 ]
 
 
@@ -109,6 +112,39 @@ class ExcelPropertyRepository:
             saved += 1
         wb.save(self._file_path)
         return saved
+
+    async def update_properties(self, properties: list[PropertyEntity]) -> int:
+        """Replace matching rows in place by external_id, preserving other listings."""
+        if not properties or not self._file_path.exists():
+            return 0
+        wb = openpyxl.load_workbook(self._file_path)
+        ws = wb.active
+        if ws is None:
+            wb.close()
+            return 0
+        header = [
+            str(cell.value).strip().lower() if cell.value else ""
+            for cell in next(ws.iter_rows(min_row=1, max_row=1))
+        ]
+        external_col = header.index("external_id") + 1 if "external_id" in header else 3
+        row_by_external_id: dict[str, int] = {}
+        for row_idx in range(2, ws.max_row + 1):
+            value = ws.cell(row=row_idx, column=external_col).value
+            if value is not None:
+                row_by_external_id[str(value)] = row_idx
+        updated = 0
+        for prop in properties:
+            target_row = row_by_external_id.get(prop.external_id)
+            if target_row is None:
+                continue
+            row_data = self._serialize_property(prop)
+            for col_idx, cell_value in enumerate(row_data, start=1):
+                ws.cell(row=target_row, column=col_idx, value=cell_value)
+            updated += 1
+        if updated:
+            wb.save(self._file_path)
+        wb.close()
+        return updated
 
     async def list_properties(
         self,
@@ -220,6 +256,7 @@ class ExcelPropertyRepository:
             p.url,
             p.created_at.isoformat(),
             p.description,
+            json.dumps(p.investment.to_dict(), ensure_ascii=False, separators=(",", ":")),
         ]
 
     def _deserialize_row(
@@ -259,6 +296,7 @@ class ExcelPropertyRepository:
             val = self._extract_valuation(row, col_map)
             features_raw = str(get_val("features", 24) or "")
             features = [f.strip() for f in features_raw.split(",") if f.strip()]
+            investment = self._extract_investment(get_val("investment_json", 32))
 
             return PropertyEntity(
                 id=p_id,
@@ -315,9 +353,19 @@ class ExcelPropertyRepository:
                 created_at=created_at,
                 description=str(desc_raw) if desc_raw else "",
                 valuation=val,
+                investment=investment,
             )
         except Exception:
             return None
+
+    @staticmethod
+    def _extract_investment(raw: Any) -> InvestmentProfile:
+        if not isinstance(raw, str) or not raw.strip():
+            return InvestmentProfile()
+        try:
+            return InvestmentProfile.from_dict(json.loads(raw))
+        except (ValueError, TypeError):
+            return InvestmentProfile()
 
     def _extract_valuation(
         self, row: tuple[Any, ...], col_map: dict[str, int]

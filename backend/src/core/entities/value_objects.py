@@ -155,6 +155,10 @@ class HeatingType(StrEnum):
     def from_string(cls, value: str | None) -> "HeatingType":
         if not value:
             return cls.UNKNOWN
+        try:
+            return cls(value.strip().upper())
+        except ValueError:
+            pass
         norm = value.strip().lower()
         if "pompe" in norm or "heat_pump" in norm:
             return cls.HEAT_PUMP

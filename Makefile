@@ -1,4 +1,4 @@
-.PHONY: run test test-cov lint format typecheck dev-backend dev-frontend app
+.PHONY: run enrich test test-cov lint format typecheck dev-backend dev-frontend app
 
 VENV_BIN := .venv/bin
 
@@ -7,6 +7,9 @@ app:
 
 run:
 	PYTHONPATH=backend/src:backend $(VENV_BIN)/python scripts/main.py
+
+enrich:
+	PYTHONPATH=.:backend/src $(VENV_BIN)/python scripts/enrich.py
 
 dev-frontend:
 	cd frontend	&& npm run dev
