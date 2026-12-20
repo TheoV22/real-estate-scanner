@@ -29,7 +29,6 @@ def test_investment_profile_round_trips_json_safe_and_tolerates_corrupt_fields()
         heating_type=HeatingType.INDIVIDUAL_ELECTRIC,
         building_condition=BuildingCondition.TO_RENOVATE,
         work_to_do=True,
-        proximity=("metro", "shop"),
         price_history=(
             PriceHistoryEntry(
                 price=249000.0,
@@ -48,7 +47,7 @@ def test_investment_profile_round_trips_json_safe_and_tolerates_corrupt_fields()
     assert data["ghg_grade"] == "C"
     assert data["heating_type"] == "INDIVIDUAL_ELECTRIC"
     assert data["building_condition"] == "TO_RENOVATE"
-    assert data["proximity"] == ["metro", "shop"]
+    assert "proximity" not in data
     assert InvestmentProfile.from_dict(data) == profile
 
     tolerant = InvestmentProfile.from_dict(
@@ -56,7 +55,6 @@ def test_investment_profile_round_trips_json_safe_and_tolerates_corrupt_fields()
             "charges_monthly": "not-a-number",
             "is_coprop": "oui",
             "coprop_lots_count": "24",
-            "proximity": ["metro", 42, None, ""],
             "price_history": [
                 {"price": -1},
                 {"price": "invalid"},
@@ -67,7 +65,6 @@ def test_investment_profile_round_trips_json_safe_and_tolerates_corrupt_fields()
     assert tolerant.charges_monthly is None
     assert tolerant.is_coprop is True
     assert tolerant.coprop_lots_count == 24
-    assert tolerant.proximity == ("metro",)
     assert len(tolerant.price_history) == 1
     assert tolerant.price_history[0].price == 200000.0
 

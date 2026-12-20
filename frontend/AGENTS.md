@@ -62,7 +62,8 @@ frontend/src/
 3. **Explicit props**: define an `interface XxxProps` for every component; no implicit `{}`/`object`.
 4. **API types stay in sync** with backend Pydantic schemas. When a response field changes, update
    `types/property.ts` and the components that consume it in the same change.
-5. **Prefer `interface` for object contracts**, union types for closed variants (e.g. `DealScore`).
+5. **Prefer `interface` for object contracts**, union types for closed variants
+   (e.g. `EnergyGrade`, `PropertyType`).
 6. **No non-null assertions (`!`)** on data that can be absent; handle `null`/`undefined` explicitly.
 
 ---

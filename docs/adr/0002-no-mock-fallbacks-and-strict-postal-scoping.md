@@ -37,7 +37,8 @@ search contract is still pending.
    rather than fake data.
 3. **Postal codes are authoritative after fetch.** `ScanFilter.matches_postal_code` normalizes
    French postal codes to five digits. `ScanListingsUseCase.execute` filters the fetched listings
-   before deduplication, evaluation, persistence, and notifications. `scanned_count` counts only
+   before deduplication, persistence, and notifications (notifications were removed in ADR-0006).
+   `scanned_count` counts only
    in-scope listings.
 4. **Retrieval prefers postal codes.** When a request supplies postal codes, adapters send the code
    in their existing location parameter (`postalCode`, `geo`, or `location`) and omit `city`.
@@ -57,7 +58,7 @@ search contract is still pending.
 | Keep mocks behind an environment flag | Still risks fabricated rows in normal development and hides outages |
 | Return `503` whenever any portal fails | Rejects useful partial results from healthy sources |
 | Rely on portal-side postal filtering only | Demonstrated unreliable; nationwide data leaked into persistence |
-| Filter only in the API response | Persists out-of-scope rows and pollutes future scans/valuation |
+| Filter only in the API response | Persists out-of-scope rows and pollutes future scans |
 | Keep the workbook and delete mock rows manually | Non-Lille real rows and future regressions would remain untested |
 
 ## Consequences

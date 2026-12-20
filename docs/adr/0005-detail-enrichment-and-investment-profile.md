@@ -1,6 +1,6 @@
 # ADR-0005 — Structured Investment Enrichment and Resumable Detail Pass
 
-- **Status**: Accepted
+- **Status**: Accepted (amended by ADR-0006)
 - **Date**: 2026-12-19
 - **Deciders**: Project owner, AI pair programmer
 - **Related**: ADR-0003, ADR-0004, `docs/api/rest-contract.md`,
@@ -113,6 +113,15 @@ Rollback: remove the `investment` response/schema and `InvestmentDetails` render
 `scripts/enrich.py`; keep or delete `investment_json` and detail fields without affecting existing
 summary rows. Re-running `make run` restores summary-only persistence.
 
+## Amendment (2026-12-20, ADR-0006)
+
+- Top-level API now uses two schemas: slim `PropertySummaryResponseSchema` for list/scan and
+  `PropertyDetailResponseSchema` for `GET /api/properties/{id}` and
+  `POST /api/properties/{id}/enrich`. `valuation` and computed/opportunity fields were removed.
+- Detail enrichment is also exposed on demand via `EnrichPropertyUseCase`; the batch CLI path
+  remains unchanged.
+- Excel columns were reduced to 28 with no legacy migration; rebuild `data/properties.xlsx`.
+
 ## References
 
 - `backend/src/core/entities/investment.py`
@@ -122,3 +131,4 @@ summary rows. Re-running `make run` restores summary-only persistence.
 - `backend/src/adapters/api/schemas.py`
 - `frontend/src/components/InvestmentDetails.tsx`
 - `scripts/enrich.py`, `Makefile`
+- `docs/adr/0006-remove-computed-fields-and-on-demand-detail.md`

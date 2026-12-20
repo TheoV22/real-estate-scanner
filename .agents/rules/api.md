@@ -9,7 +9,7 @@ to response schemas. It never contains business rules.
 ## 1. Application Composition
 
 - One app factory: `create_app(repository=None, scanner_use_case=None, get_properties_use_case=None,
-  evaluator=None)` in `adapters/api/main.py`.
+  enrich_property_use_case=None, raw_repository=None)` in `adapters/api/main.py`.
 - Register routers in the factory; keep `app = create_app()` at module level only for uvicorn.
 - Inject use cases with `app.dependency_overrides`:
 
@@ -39,11 +39,11 @@ to response schemas. It never contains business rules.
   | :--- | :--- | :--- |
   | `GET` | `/` | Service discovery / links |
   | `GET` | `/api/health` | Liveness probe |
-  | `GET` | `/api/properties` | List + filter (city, price, surface, deal score, pagination) |
-  | `GET` | `/api/properties/{property_id}` | Single property |
+  | `GET` | `/api/properties` | Slim summary list + filter (city, postal codes, price, surface, pagination) |
+  | `GET` | `/api/properties/{property_id}` | Full property detail incl. `investment` block |
+  | `POST` | `/api/properties/{property_id}/enrich` | On-demand detail enrichment (200/404/409/503) |
   | `GET` | `/api/properties/export/excel` | Download the Excel workbook |
   | `POST` | `/api/scan` | Trigger a portal scan |
-  | `GET` | `/api/benchmarks` | Market price/rent benchmarks |
 
 - Path naming: plural nouns, kebab-case for multi-word segments, no verbs in resource paths.
 - Static paths (`/export/excel`) must be declared **before** dynamic paths (`/{property_id}`).
@@ -53,14 +53,14 @@ to response schemas. It never contains business rules.
 ## 3. Thin Handlers
 
 ```python
-@router.get("", response_model=list[PropertyResponseSchema])
+@router.get("", response_model=list[PropertySummaryResponseSchema])
 async def list_properties(
     service: Annotated[GetPropertiesUseCase, Depends(get_properties_service)],
     city: str | None = Query(None, description="Filter by city name"),
     limit: int = Query(100, ge=1, le=500),
-) -> list[PropertyResponseSchema]:
+) -> list[PropertySummaryResponseSchema]:
     entities = await service.list_properties(city=city, limit=limit)
-    return [PropertyResponseSchema.from_entity(entity) for entity in entities]
+    return [PropertySummaryResponseSchema.from_entity(entity) for entity in entities]
 ```
 
 Rules:
@@ -82,7 +82,7 @@ Rules:
 - Use `Field(default_factory=list)` / `default_factory=dict` for mutable defaults.
 - Validation constraints belong on the schema (`ge=0`, `max_length`, `Literal`, enums), not in the
   route body.
-- Reuse pure enums from `core/entities/value_objects.py` (`PropertyType`, `DealScore`, …) — they are
+- Reuse pure enums from `core/entities/value_objects.py` (`PropertyType`, `EnergyGrade`, …) — they are
   stdlib `StrEnum`s and safe at the boundary.
 - Keep response field names snake_case to match the frontend types. If external camelCase is ever
   required, use a Pydantic alias generator rather than ad-hoc renaming.
@@ -97,7 +97,8 @@ Rules:
 | Created resource | `201` | Response DTO |
 | Invalid query/body | `422` | FastAPI validation body |
 | Missing resource | `404` | `{"detail": "Property <id> not found"}` |
-| Upstream portal unavailable | `503` | `{"detail": "Portal unavailable"}` |
+| Enrichment precondition (no raw payload / unsupported source) | `409` | `{"detail": "Enrichment <status> for property <id>"}` |
+| Upstream portal unavailable/blocked on enrichment | `503` | `{"detail": "Enrichment <status> for property <id>"}` |
 
 - Use `HTTPException(status_code=404, detail=...)` for transport-level failures.
 - Map domain errors centrally instead of leaking 500s:
@@ -139,7 +140,8 @@ Rules:
 ## 8. API Testing
 
 - Use `fastapi.testclient.TestClient(create_app(...))` with injected fakes/temp repositories.
-- Cover: root/health, empty list, scan → list flow, detail 404, filter validation (422), export 404.
+- Cover: root/health, empty list, scan → list flow, slim list vs full detail contracts, detail 404,
+  enrichment 200/404/409/503, filter validation (422), export 404.
 - Never hit the network or the real `data/properties.xlsx`.
 - When a response schema changes, update:
   1. `adapters/api/schemas.py`

@@ -1,4 +1,4 @@
-"""Use case to coordinate scraping, deduplication, valuation, persistence, and alerts."""
+"""Use case to coordinate scraping, deduplication, and persistence."""
 
 import logging
 from dataclasses import dataclass, replace
@@ -6,9 +6,7 @@ from dataclasses import dataclass, replace
 from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import PropertyType, normalize_postal_code
 from backend.src.core.errors import ScrapingError
-from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.ports.listing_source import ListingSourcePort
-from backend.src.ports.notification import NotificationPort
 from backend.src.ports.property_repository import PropertyRepositoryPort
 from backend.src.ports.raw_listing_repository import RawListingRepositoryPort
 
@@ -62,7 +60,7 @@ class ScanFilter:
         """Return whether a normalized listing satisfies every requested criterion.
 
         Adapters may pre-filter to limit traffic, but this method is the authoritative
-        gate so no out-of-scope or out-of-budget listing reaches valuation/persistence.
+        gate so no out-of-scope or out-of-budget listing reaches persistence.
         """
         if not self.matches_postal_code(listing.postal_code):
             return False
@@ -86,25 +84,20 @@ class ScanResult:
     scanned_count: int
     new_count: int
     duplicate_count: int
-    high_yield_count: int
     new_properties: list[PropertyEntity]
 
 
 class ScanListingsUseCase:
-    """Coordinates scraping pipeline, deduplication, deal valuation, storage, and alerts."""
+    """Coordinates scraping pipeline, deduplication, and storage."""
 
     def __init__(
         self,
         listing_sources: list[ListingSourcePort],
         repository: PropertyRepositoryPort,
-        evaluator: EvaluateDealUseCase,
-        notifier: NotificationPort | None = None,
         raw_repository: RawListingRepositoryPort | None = None,
     ) -> None:
         self._sources = listing_sources
         self._repo = repository
-        self._evaluator = evaluator
-        self._notifier = notifier
         self._raw_repo = raw_repository
 
     async def execute(self, criteria: ScanFilter) -> ScanResult:
@@ -128,20 +121,16 @@ class ScanListingsUseCase:
             if prop.external_id in existing_ids:
                 duplicate_count += 1
                 continue
-            evaluated_prop = self._evaluator.execute(prop)
-            new_items.append(evaluated_prop)
+            new_items.append(prop)
             existing_ids.add(prop.external_id)
 
         if new_items:
             await self._repo.save_properties(new_items)
-            await self._dispatch_alerts(new_items)
 
-        high_yield_deals = [p for p in new_items if p.valuation and p.valuation.is_attractive]
         return ScanResult(
             scanned_count=len(in_scope_listings),
             new_count=len(new_items),
             duplicate_count=duplicate_count,
-            high_yield_count=len(high_yield_deals),
             new_properties=new_items,
         )
 
@@ -183,10 +172,3 @@ class ScanListingsUseCase:
         if not criteria.postal_codes:
             return [criteria]
         return [replace(criteria, postal_codes=(code,)) for code in criteria.postal_codes]
-
-    async def _dispatch_alerts(self, properties: list[PropertyEntity]) -> None:
-        if not self._notifier:
-            return
-        for prop in properties:
-            if prop.valuation and prop.valuation.is_attractive:
-                await self._notifier.send_deal_alert(prop)

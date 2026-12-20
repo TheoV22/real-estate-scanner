@@ -110,9 +110,7 @@ def test_paruvendu_parse_listing_page_maps_card_fields():
     assert prop.contact_type == ContactType.AGENCY
     assert prop.published_at is not None
     assert prop.description.startswith("À Lille, bel appartement")
-    assert prop.has_renovation_potential is True
     assert "renovation_potential" in prop.features
-    assert "idéal investisseur" in prop.keywords_detected
     assert prop.images == [PHOTO1, PHOTO2]
     assert prop.url == "https://www.paruvendu.fr/immobilier/vente/appartement/1290310928A1KIVHAP000"
 
@@ -354,7 +352,6 @@ def test_paruvendu_apply_detail_merges_investment_into_entity():
     assert enriched.coprop_lots_count == 60
     assert enriched.charges_monthly == 100.0
     assert enriched.is_coprop is True
-    assert enriched.has_renovation_potential is True
     assert "photo-detail.jpg" in enriched.images[0]
 
 

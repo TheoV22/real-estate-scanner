@@ -21,10 +21,13 @@ Content type: `application/json` (except the Excel export).
 | :--- | :--- |
 | `200` | Success |
 | `404` | Resource or file not found |
+| `409` | Enrichment cannot run for this property (no raw payload / unsupported source) |
 | `422` | Query/body validation failure |
+| `503` | Upstream portal blocked or failed during on-demand enrichment |
 
-> Upstream portal failures are **not** propagated as HTTP errors. Each failing source is logged
-> server-side and skipped; `POST /api/scan` still returns `200` with partial or empty results.
+> Upstream portal failures during scanning are **not** propagated as HTTP errors. Each failing
+> source is logged server-side and skipped; `POST /api/scan` still returns `200` with partial or
+> empty results. On-demand enrichment is explicit and maps upstream failures to `503`.
 
 ---
 
@@ -55,6 +58,8 @@ Service discovery payload.
 
 ### `GET /api/properties`
 
+Slim list payload (`PropertySummaryResponseSchema[]`).
+
 | Query param | Type | Default | Constraints |
 | :--- | :--- | :--- | :--- |
 | `city` | string | `null` | Exact, case-insensitive city match |
@@ -62,19 +67,32 @@ Service discovery payload.
 | `min_price` | number | `null` | `>= 0` |
 | `max_price` | number | `null` | `>= 0` |
 | `min_surface` | number | `null` | `>= 0` |
-| `deal_score` | string | `null` | `EXCELLENT` / `HIGH_YIELD` / `FAIR` / `OVERPRICED` / `UNKNOWN` |
 | `limit` | integer | `100` | `1..500` |
 | `offset` | integer | `0` | `>= 0` |
 
-Response: `PropertyResponseSchema[]` (see §5). `200` with `[]` when nothing matches.
+Response: `PropertySummaryResponseSchema[]` (see §5). `200` with `[]` when nothing matches.
 
 > Location filtering is global: any `city` and/or `postal_codes` may be requested. The bundled
 > dashboard currently queries Lille only: `?postal_codes=59000&postal_codes=59800`.
 
 ### `GET /api/properties/{property_id}`
 
-- `200` → `PropertyResponseSchema`
+- `200` → `PropertyDetailResponseSchema` (full detail, including `investment`)
 - `404` → `{"detail": "Property <id> not found"}`
+
+`property_id` matches either the internal `id` or the portal `external_id`.
+
+### `POST /api/properties/{property_id}/enrich`
+
+Fetches and merges the portal detail page for one persisted property on demand, reusing the same
+per-source adapters and the 7-day freshness TTL as the CLI enrichment pass.
+
+- `200` → `PropertyDetailResponseSchema` when enrichment ran (`ENRICHED`) or the stored detail is
+  still fresh (`ALREADY_FRESH`)
+- `404` → property not found (`NOT_FOUND`)
+- `409` → no stored raw summary payload (`NO_RAW_PAYLOAD`) or unsupported source
+  (`UNSUPPORTED_SOURCE`)
+- `503` → portal blocked the request (`SOURCE_BLOCKED`) or fetching failed (`SCRAPING_FAILED`)
 
 ### `GET /api/properties/export/excel`
 
@@ -104,7 +122,7 @@ Request body (`ScanRequestSchema`):
 > filter into one source fetch per postal code.
 >
 > **Strict scope:** when `postal_codes` is non-empty, listings whose postal code does not match are
-> discarded before evaluation and persistence. `scanned_count` and `new_properties` therefore only
+> discarded before persistence. `scanned_count` and `new_properties` therefore only
 > contain in-scope listings. Portal-side filtering is best-effort; the post-fetch filter is
 > authoritative. No mock or fabricated listings are returned.
 
@@ -115,34 +133,24 @@ Response (`ScanResponseSchema`):
   "scanned_count": 40,
   "new_count": 12,
   "duplicate_count": 28,
-  "high_yield_count": 3,
-  "new_properties": [ /* PropertyResponseSchema[] */ ]
+  "new_properties": [ /* PropertySummaryResponseSchema[] */ ]
 }
 ```
 
 > **Detail enrichment is out of band.** `POST /api/scan` only fetches summary listings; it never
-> requests detail pages. Run `make enrich` (or `scripts/enrich.py`) to enrich persisted rows from
-> structured detail payloads. Enriched data becomes visible through `GET /api/properties` and
-> `GET /api/properties/{id}` in the nested `investment` block after the pass completes.
-
-### `GET /api/benchmarks`
-
-Static benchmark map used by the valuation engine:
-
-```json
-{
-  "prices_per_sqm": { "paris": 10000.0, "lyon": 4500.0, "lille": 3500.0, "default": 3000.0 },
-  "rents_per_sqm": { "paris": 32.0, "lyon": 16.5, "lille": 14.5, "default": 11.5 }
-}
-```
+> requests detail pages. Run `make enrich` (or `scripts/enrich.py`) for batch enrichment, or call
+> `POST /api/properties/{id}/enrich` for a single property from the dashboard. Enriched data becomes
+> visible through `GET /api/properties/{id}` in the nested `investment` block.
 
 ---
 
-## 5. `PropertyResponseSchema`
+## 5. Property response schemas
 
-The API exposes **only the fields consumed by the frontend** (see ADR-0004 and ADR-0005). The
-richer domain entity (`InvestmentProfile` included), raw portal payloads, and unmapped fields stay
-in backend storage and are not part of this contract verbatim.
+The list and scan endpoints return the slim `PropertySummaryResponseSchema`; the detail and enrich
+endpoints return `PropertyDetailResponseSchema`. Raw portal payloads and unmapped fields stay in
+backend storage and are not part of this contract verbatim.
+
+### `PropertySummaryResponseSchema` (16 top-level keys)
 
 | Group | Fields |
 | :--- | :--- |
@@ -150,29 +158,27 @@ in backend storage and are not part of this contract verbatim.
 | Type & price | `property_type`, `price`, `surface`, `price_per_sqm` |
 | Location | `city`, `postal_code` |
 | Layout | `rooms`, `bedrooms` |
-| Content | `description`, `energy_grade`, `images` |
-| Meta | `valuation`, `investment`, `created_at` |
+| Content | `energy_grade`, `images` |
+| Meta | `created_at` |
 
-Exactly these 19 top-level keys are returned (the original 18 plus the additive nested
-`investment` block); add a field only together with its frontend usage.
+### `PropertyDetailResponseSchema`
 
-`valuation` (`ValuationResponseSchema | null`):
+Extends the summary with directly stored/enriched detail fields:
 
-```json
-{
-  "estimated_market_price_per_sqm": 3500.0,
-  "estimated_gross_yield": 6.2,
-  "deal_score": "HIGH_YIELD",
-  "discount_percentage": 12.5,
-  "is_attractive": true
-}
-```
+| Group | Fields |
+| :--- | :--- |
+| Summary | all `PropertySummaryResponseSchema` keys |
+| Location & transaction | `department`, `contact_type`, `is_private_seller`, `published_at` |
+| Layout & charges | `bathrooms`, `floor`, `is_ground_floor`, `is_top_floor`, `has_elevator`, `charges_monthly`, `annual_charges`, `property_tax_annual` |
+| Energy | `energy_consumption`, `ghg_grade`, `ghg_emission`, `is_thermal_sieve` |
+| Content | `description`, `features`, `photos_count`, `latitude`, `longitude` |
+| Enrichment | `investment` (`InvestmentResponseSchema`) |
 
 ### `investment` (`InvestmentResponseSchema`)
 
 `investment` is always present as an object (all nested values may be `null` or default enums when
 the listing has only summary data). It is populated from summary mapping and optionally enriched by
-the out-of-band detail pass (`make enrich`).
+the batch pass (`make enrich`) or on-demand `POST /api/properties/{id}/enrich`.
 
 | Group | Fields |
 | :--- | :--- |
@@ -181,14 +187,13 @@ the out-of-band detail pass (`make enrich`).
 | Co-ownership | `is_coprop`, `coprop_lots_count`, `coprop_occupied_lots_count`, `coprop_has_procedure`, `coprop_procedure_details`, `coprop_syndic_name` |
 | Energy & diagnostics | `energy_grade`, `energy_consumption`, `ghg_grade`, `ghg_emission`, `dpe_date`, `energy_cost_annual_min`, `energy_cost_annual_max`, `energy_cost_reference_year`, `heating_type`, `work_to_do` |
 | Structure & amenities | `carrez_surface`, `land_surface`, `rooms`, `bedrooms`, `bathrooms`, `shower_rooms`, `toilets`, `floor`, `total_floors`, `construction_year`, `building_condition`, `exposure`, `has_elevator`, `has_balcony`, `balcony_surface`, `has_terrace`, `terrace_surface`, `has_garden`, `garden_surface`, `has_parking`, `parking_places`, `has_garage`, `has_cellar`, `is_furnished`, `has_pool`, `has_air_conditioning`, `is_duplex`, `is_studio`, `has_fiber`, `has_georisques_mention` |
-| Location & contact | `latitude`, `longitude`, `neighborhood`, `proximity`, `is_address_exact`, `agency_name`, `agency_city`, `seller_type`, `has_contact_email`, `has_contact_phone` |
+| Location & contact | `latitude`, `longitude`, `neighborhood`, `is_address_exact`, `agency_name`, `agency_city`, `seller_type`, `has_contact_email`, `has_contact_phone` |
 
 - `energy_grade` uses `A`–`G` or `UNKNOWN`; `ghg_grade` uses `A`–`G` or `UNKNOWN`.
 - `heating_type` is one of `INDIVIDUAL_ELECTRIC`, `INDIVIDUAL_GAS`, `COLLECTIVE_GAS`,
   `COLLECTIVE_ELECTRIC`, `HEAT_PUMP`, `OTHER`, `UNKNOWN`.
 - `building_condition` is one of `NEW`, `GOOD`, `TO_RENOVATE`, `UNKNOWN`.
-- `proximity` is a list of normalized tokens (`metro`, `tram`, `bus`, `train`, `school`, `shop`,
-  `park`, `seaside`, `calm`, `road`, ...).
+- `contact_type` is one of `PRIVATE`, `AGENCY`, `OTHER`.
 - `price_history` items:
 
 ```json
@@ -201,7 +206,7 @@ the out-of-band detail pass (`make enrich`).
 }
 ```
 
-### Representative response
+### Representative detail response
 
 ```json
 {
@@ -218,16 +223,30 @@ the out-of-band detail pass (`make enrich`).
   "url": "https://www.bienici.com/annonce/123",
   "rooms": 3,
   "bedrooms": 2,
-  "description": "Appartement lumineux...",
   "energy_grade": "C",
   "images": [],
-  "valuation": {
-    "estimated_market_price_per_sqm": 3500.0,
-    "estimated_gross_yield": 5.9,
-    "deal_score": "HIGH_YIELD",
-    "discount_percentage": -9.89,
-    "is_attractive": true
-  },
+  "created_at": "2026-01-01T10:00:00Z",
+  "department": "59",
+  "bathrooms": 1,
+  "floor": 2,
+  "has_elevator": true,
+  "charges_monthly": 60.0,
+  "annual_charges": 720.0,
+  "property_tax_annual": 1100.0,
+  "contact_type": "AGENCY",
+  "is_private_seller": false,
+  "energy_consumption": 180.0,
+  "ghg_grade": "D",
+  "ghg_emission": 30.0,
+  "is_thermal_sieve": false,
+  "description": "Appartement lumineux...",
+  "features": ["elevator"],
+  "photos_count": 0,
+  "latitude": 50.6292,
+  "longitude": 3.0573,
+  "is_ground_floor": false,
+  "is_top_floor": false,
+  "published_at": "2026-01-01T09:00:00Z",
   "investment": {
     "detail_fetched_at": "2026-12-19T10:00:00Z",
     "detail_url": "https://www.bienici.com/annonce/123",
@@ -244,17 +263,14 @@ the out-of-band detail pass (`make enrich`).
     "building_condition": "GOOD",
     "rooms": 3,
     "bedrooms": 2,
-    "price_history": [],
-    "proximity": ["metro", "shop"]
-  },
-  "created_at": "2026-01-01T10:00:00Z"
+    "price_history": []
+  }
 }
 ```
 
 The example omits `null`-valued investment keys for readability, but every key listed above is
-serialized. `valuation` is `null` when a listing has not been evaluated (e.g. persisted before
-evaluation). `energy_grade` is `"UNKNOWN"` when the portal does not provide it. `rooms` and
-`bedrooms` at top level are `null` when absent.
+serialized. `energy_grade` is `"UNKNOWN"` when the portal does not provide it. Nullable numeric
+fields are `null` when absent.
 
 ---
 
@@ -262,6 +278,10 @@ evaluation). `energy_grade` is `"UNKNOWN"` when the portal does not provide it. 
 
 ```json
 { "detail": "Property 123 not found" }
+```
+
+```json
+{ "detail": "Enrichment no_raw_payload for property 123" }
 ```
 
 ```json

@@ -1,7 +1,7 @@
 # Real Estate Scanner — Agent Operating Manual & Repository Guidelines
 
 Welcome, Agent. You are operating as a **Senior AI Pair Programmer and Tech Lead** on the
-**Real Estate Scanner** repository: a French real-estate listing scanner, deal evaluator, and
+**Real Estate Scanner** repository: a French real-estate listing scanner and
 dashboard built with **Hexagonal Architecture (Ports & Adapters)**, **FastAPI**, **openpyxl**, **BeautifulSoup**,
 and **React + TypeScript + Tailwind**.
 
@@ -45,9 +45,9 @@ This file is the always-loaded contract. Deep, context-specific rules live in
 real-estate-scanner/
 ├── backend/
 │   ├── src/core/          # Domain: entities, value objects, use cases, errors
-│   ├── src/ports/         # typing.Protocol contracts (listing, detail source, repository, raw repository, notification)
-│   ├── src/adapters/      # api/, scrapers/, storage/, notifications/
-│   └── tests/             # unit/ (93 tests), integration/ (empty)
+│   ├── src/ports/         # typing.Protocol contracts (listing, detail source, repository, raw repository)
+│   ├── src/adapters/      # api/, scrapers/, storage/
+│   └── tests/             # unit/ (97 tests), integration/ (empty)
 ├── frontend/src/          # React dashboard: components/, services/, types/
 ├── scripts/main.py        # Scan CLI composition root
 ├── scripts/enrich.py      # Resumable detail-enrichment CLI composition root
@@ -66,41 +66,39 @@ graph TD
         SCR["Portal Scraper Adapters"]
         XLS["Excel Repository Adapter"]
         RAW["JSONL Raw Repository Adapter"]
-        NOTIF["In-Memory Notification Adapter"]
     end
 
     subgraph Ports["Ports (Contracts)"]
         P1["«Protocol» ListingSourcePort"]
         P2["«Protocol» PropertyRepositoryPort"]
         P4["«Protocol» RawListingRepositoryPort"]
-        P3["«Protocol» NotificationPort"]
         P5["«Protocol» ListingDetailSourcePort"]
     end
 
     subgraph Core["Core (Domain)"]
         UC1["ScanListingsUseCase"]
         UC4["EnrichListingsUseCase"]
-        UC2["EvaluateDealUseCase"]
+        UC5["EnrichPropertyUseCase"]
         UC3["GetPropertiesUseCase"]
         ENT["PropertyEntity + InvestmentProfile<br/>RawListing + Value Objects"]
     end
 
     API --> UC1
     API --> UC3
+    API --> UC5
     SCR -. "implements" .-> P1
     SCR -. "implements" .-> P5
     XLS -. "implements" .-> P2
     RAW -. "implements" .-> P4
-    NOTIF -. "implements" .-> P3
     UC1 --> P1
     UC1 --> P2
     UC1 --> P4
-    UC1 --> P3
     UC4 --> P5
     UC4 --> P2
     UC4 --> P4
-    UC1 --> UC2
-    UC2 --> ENT
+    UC5 --> P5
+    UC5 --> P2
+    UC5 --> P4
     UC3 --> P2
 ```
 
@@ -140,10 +138,10 @@ graph TD
 | **Detail enrichment CLI** | `make enrich` | Resumable detail pass for Lille; default 20/source, 7-day TTL, paced per portal |
 | **All backend tests** | `uv run --frozen --extra dev pytest backend/tests -q` | Fast, network-free |
 | **Targeted test** | `uv run --frozen --extra dev pytest backend/tests/unit/test_scanner.py::test_name` | TDD loop |
-| **Coverage** | `make test-cov` | Terminal report; 88% total baseline |
+| **Coverage** | `make test-cov` | Terminal report; ≥85% gate on `core/` and `ports/` |
 | **Lint** | `uv run --frozen --extra dev ruff check .` | Zero findings required |
 | **Format** | `uv run --frozen --extra dev ruff format .` | `--check` in CI |
-| **Typecheck** | `uv run --frozen --extra dev mypy backend/src` | Strict, 36 source files |
+| **Typecheck** | `uv run --frozen --extra dev mypy backend/src` | Strict, 32 source files |
 | **Frontend dev server** | `cd frontend && npm run dev` | Vite on `:3000`, proxies `/api` → `:8000` |
 | **Frontend type/build gate** | `cd frontend && npm run build` | Runs `tsc && vite build` |
 | **Health check** | `curl -s http://localhost:8000/api/health` | Expects `{"status":"ok"}` |
@@ -188,7 +186,7 @@ run `uv sync --extra dev` to repair the environment.
 5. **Errors**: subclass `DomainError`. Never swallow unexpected exceptions. Routes may raise
    `HTTPException` for transport concerns (404/503); domain failures should be mapped centrally.
 6. **Naming**: `snake_case` functions/variables, `PascalCase` classes, `UPPER_SNAKE` constants,
-   `_private` helpers. Modules describe the concept (`evaluate_deal.py`), not the pattern.
+   `_private` helpers. Modules describe the concept (`enrich_listings.py`), not the pattern.
 7. **Async**: use `async def` for I/O paths and `httpx.AsyncClient`; never run blocking network or
    disk calls inside the event loop without an executor.
 

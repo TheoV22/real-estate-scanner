@@ -6,9 +6,10 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from backend.src.core.entities.investment import InvestmentProfile
-from backend.src.core.entities.property import DealScore, PropertyEntity
+from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import (
     BuildingCondition,
+    ContactType,
     EnergyGrade,
     GHGGrade,
     HeatingType,
@@ -31,16 +32,6 @@ class ScanRequestSchema(BaseModel):
     min_surface: float | None = Field(default=None, ge=0)
     property_type: str | None = Field(default=None)
     limit: int = Field(default=30, ge=1, le=100)
-
-
-class ValuationResponseSchema(BaseModel):
-    """Valuation and deal evaluation response model."""
-
-    estimated_market_price_per_sqm: float
-    estimated_gross_yield: float
-    deal_score: DealScore
-    discount_percentage: float
-    is_attractive: bool
 
 
 class PriceHistoryResponseSchema(BaseModel):
@@ -127,7 +118,6 @@ class InvestmentResponseSchema(BaseModel):
     latitude: float | None = None
     longitude: float | None = None
     neighborhood: str | None = None
-    proximity: list[str] = Field(default_factory=list)
     is_address_exact: bool | None = None
 
     agency_name: str | None = None
@@ -145,13 +135,8 @@ class InvestmentResponseSchema(BaseModel):
         return cls(**data)
 
 
-class PropertyResponseSchema(BaseModel):
-    """Frontend contract for a property listing.
-
-    The backend persists a much richer domain entity, including raw portal payloads
-    and investment signals. Only fields consumed by the dashboard are exposed here;
-    add a field only together with its frontend usage.
-    """
+class PropertySummaryResponseSchema(BaseModel):
+    """Slim property payload returned by list and scan endpoints."""
 
     id: str
     source: str
@@ -166,24 +151,12 @@ class PropertyResponseSchema(BaseModel):
     url: str
     rooms: int | None = None
     bedrooms: int | None = None
-    description: str = ""
     energy_grade: EnergyGrade = EnergyGrade.UNKNOWN
     images: list[str] = Field(default_factory=list)
-    valuation: ValuationResponseSchema | None = None
-    investment: InvestmentResponseSchema = Field(default_factory=InvestmentResponseSchema)
     created_at: datetime
 
     @classmethod
-    def from_entity(cls, entity: PropertyEntity) -> "PropertyResponseSchema":
-        val_dto = None
-        if entity.valuation:
-            val_dto = ValuationResponseSchema(
-                estimated_market_price_per_sqm=entity.valuation.estimated_market_price_per_sqm,
-                estimated_gross_yield=entity.valuation.estimated_gross_yield,
-                deal_score=entity.valuation.deal_score,
-                discount_percentage=entity.valuation.discount_percentage,
-                is_attractive=entity.valuation.is_attractive,
-            )
+    def from_entity(cls, entity: PropertyEntity) -> "PropertySummaryResponseSchema":
         return cls(
             id=entity.id,
             source=entity.source,
@@ -198,12 +171,79 @@ class PropertyResponseSchema(BaseModel):
             url=entity.url,
             rooms=entity.rooms,
             bedrooms=entity.bedrooms,
-            description=entity.description,
             energy_grade=entity.energy_grade,
             images=entity.images,
-            valuation=val_dto,
-            investment=InvestmentResponseSchema.from_profile(entity.investment),
             created_at=entity.created_at,
+        )
+
+
+class PropertyDetailResponseSchema(PropertySummaryResponseSchema):
+    """Full property payload returned by the detail and enrichment endpoints."""
+
+    department: str | None = None
+    bathrooms: int | None = None
+    floor: int | None = None
+    has_elevator: bool | None = None
+    charges_monthly: float | None = None
+    annual_charges: float | None = None
+    property_tax_annual: float | None = None
+    contact_type: ContactType = ContactType.OTHER
+    is_private_seller: bool = False
+    energy_consumption: float | None = None
+    ghg_grade: GHGGrade = GHGGrade.UNKNOWN
+    ghg_emission: float | None = None
+    is_thermal_sieve: bool = False
+    description: str = ""
+    features: list[str] = Field(default_factory=list)
+    photos_count: int = 0
+    latitude: float | None = None
+    longitude: float | None = None
+    is_ground_floor: bool = False
+    is_top_floor: bool = False
+    published_at: datetime | None = None
+    investment: InvestmentResponseSchema = Field(default_factory=InvestmentResponseSchema)
+
+    @classmethod
+    def from_entity(cls, entity: PropertyEntity) -> "PropertyDetailResponseSchema":
+        return cls(
+            id=entity.id,
+            source=entity.source,
+            external_id=entity.external_id,
+            title=entity.title,
+            property_type=entity.property_type,
+            price=entity.price.amount,
+            surface=entity.surface.square_meters,
+            price_per_sqm=entity.price_per_sqm,
+            city=entity.city,
+            postal_code=entity.postal_code,
+            url=entity.url,
+            rooms=entity.rooms,
+            bedrooms=entity.bedrooms,
+            energy_grade=entity.energy_grade,
+            images=entity.images,
+            created_at=entity.created_at,
+            department=entity.department,
+            bathrooms=entity.bathrooms,
+            floor=entity.floor,
+            has_elevator=entity.has_elevator,
+            charges_monthly=entity.charges_monthly,
+            annual_charges=entity.annual_charges,
+            property_tax_annual=entity.property_tax_annual,
+            contact_type=entity.contact_type,
+            is_private_seller=entity.is_private_seller,
+            energy_consumption=entity.energy_consumption,
+            ghg_grade=entity.ghg_grade,
+            ghg_emission=entity.ghg_emission,
+            is_thermal_sieve=entity.is_thermal_sieve,
+            description=entity.description,
+            features=entity.features,
+            photos_count=entity.photos_count,
+            latitude=entity.coordinates.latitude if entity.coordinates else None,
+            longitude=entity.coordinates.longitude if entity.coordinates else None,
+            is_ground_floor=entity.is_ground_floor,
+            is_top_floor=entity.is_top_floor,
+            published_at=entity.published_at,
+            investment=InvestmentResponseSchema.from_profile(entity.investment),
         )
 
 
@@ -213,5 +253,4 @@ class ScanResponseSchema(BaseModel):
     scanned_count: int
     new_count: int
     duplicate_count: int
-    high_yield_count: int
-    new_properties: list[PropertyResponseSchema]
+    new_properties: list[PropertySummaryResponseSchema]

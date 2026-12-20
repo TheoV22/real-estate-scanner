@@ -25,10 +25,10 @@ export const ScanSuccessCard: React.FC<ScanSuccessCardProps> = ({
             • Scanned: <b>{result.scanned_count}</b> listings
           </p>
           <p>
-            • New Deals Saved: <b>{result.new_count}</b>
+            • New Listings Saved: <b>{result.new_count}</b>
           </p>
           <p>
-            • High Yield Bargains: <b>{result.high_yield_count}</b>
+            • Duplicates Skipped: <b>{result.duplicate_count}</b>
           </p>
         </div>
       </div>

@@ -149,12 +149,10 @@ def test_bienici_parse_raw_ads_maps_domain_fields():
     assert p1.coprop_lots_count == 24
     assert p1.coprop_annual_charges is None
     assert p1.coprop_has_procedure is False
-    assert p1.has_renovation_potential is True
     assert "elevator" in p1.features
     assert "balcony" in p1.features
     assert "cellar" in p1.features
     assert "renovation_potential" in p1.features
-    assert "idéal investisseur" in p1.keywords_detected
     assert len(p1.images) == 2
     assert p1.photos_count == 2
     assert p1.published_at is not None
@@ -176,12 +174,7 @@ def test_bienici_parse_raw_ads_maps_domain_fields():
     assert p3.property_type == PropertyType.BUILDING
     assert p3.contact_type == ContactType.PRIVATE
     assert p3.is_private_seller is True
-    assert p3.is_entire_building is True
-    assert p3.is_subdividable is True
-    assert p3.has_renovation_potential is True
     assert p3.agency_fees_included is False
-    assert "colocation" in p3.keywords_detected
-    assert "division" in p3.keywords_detected
 
 
 def test_bienici_ml_features_and_serialization():
@@ -192,8 +185,6 @@ def test_bienici_ml_features_and_serialization():
     assert ml_feats["price"] == 390000.0
     assert ml_feats["surface"] == 160.0
     assert ml_feats["property_type"] == "building"
-    assert ml_feats["is_entire_building"] is True
-    assert ml_feats["is_subdividable"] is True
     assert ml_feats["is_private_seller"] is True
     assert ml_feats["city"] == "Lille"
     assert ml_feats["department"] == "59"

@@ -11,7 +11,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
 from backend.src.core.entities.investment import InvestmentProfile
-from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
+from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import (
     ContactType,
     EnergyGrade,
@@ -46,12 +46,7 @@ EXCEL_COLUMNS = [
     "energy_consumption_kwh",
     "ghg_grade",
     "ghg_emission_kg",
-    "has_renovation_potential",
     "features",
-    "est_market_price_sqm",
-    "est_gross_yield_pct",
-    "discount_pct",
-    "deal_score",
     "url",
     "created_at",
     "description",
@@ -153,7 +148,6 @@ class ExcelPropertyRepository:
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,
-        deal_score: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[PropertyEntity]:
@@ -161,9 +155,7 @@ class ExcelPropertyRepository:
         filtered = [
             p
             for p in all_props
-            if self._matches_filter(
-                p, city, postal_codes, min_price, max_price, min_surface, deal_score
-            )
+            if self._matches_filter(p, city, postal_codes, min_price, max_price, min_surface)
         ]
         return filtered[offset : offset + limit]
 
@@ -182,7 +174,6 @@ class ExcelPropertyRepository:
         min_price: float | None,
         max_price: float | None,
         min_surface: float | None,
-        deal_score: str | None,
     ) -> bool:
         if city and city.strip().lower() != p.city.strip().lower():
             return False
@@ -195,8 +186,6 @@ class ExcelPropertyRepository:
         if max_price and p.price.amount > max_price:
             return False
         if min_surface and p.surface.square_meters < min_surface:
-            return False
-        if deal_score and p.valuation and p.valuation.deal_score.value != deal_score:
             return False
         return True
 
@@ -221,7 +210,6 @@ class ExcelPropertyRepository:
         return entities
 
     def _serialize_property(self, p: PropertyEntity) -> list[Any]:
-        val = p.valuation
         features_str = ",".join(p.features) if p.features else ""
         return [
             p.id,
@@ -235,9 +223,9 @@ class ExcelPropertyRepository:
             p.city,
             p.postal_code,
             p.department or "",
-            p.rooms or "",
-            p.bedrooms or "",
-            p.bathrooms or "",
+            p.rooms if p.rooms is not None else "",
+            p.bedrooms if p.bedrooms is not None else "",
+            p.bathrooms if p.bathrooms is not None else "",
             p.floor if p.floor is not None else "",
             p.has_elevator if p.has_elevator is not None else "",
             p.charges_monthly if p.charges_monthly is not None else "",
@@ -247,12 +235,7 @@ class ExcelPropertyRepository:
             p.energy_consumption if p.energy_consumption is not None else "",
             p.ghg_grade.value,
             p.ghg_emission if p.ghg_emission is not None else "",
-            p.has_renovation_potential,
             features_str,
-            val.estimated_market_price_per_sqm if val else "",
-            val.estimated_gross_yield if val else "",
-            val.discount_percentage if val else "",
-            val.deal_score.value if val else "",
             p.url,
             p.created_at.isoformat(),
             p.description,
@@ -279,9 +262,9 @@ class ExcelPropertyRepository:
             surface_val = float(get_val("surface_sqm", 6))
             city = str(get_val("city", 8))
             postal_code = str(get_val("postal_code", 9))
-            url = str(get_val("url", 29 if len(row) > 25 else 17))
-            created_raw = get_val("created_at", 30 if len(row) > 25 else 18)
-            desc_raw = get_val("description", 31 if len(row) > 25 else 19)
+            url = str(get_val("url", 24))
+            created_raw = get_val("created_at", 25)
+            desc_raw = get_val("description", 26)
 
             created_at = (
                 datetime.fromisoformat(str(created_raw))
@@ -289,14 +272,9 @@ class ExcelPropertyRepository:
                 else datetime.now(UTC)
             )
 
-            rooms_raw = get_val("rooms", 10 if len(row) < 25 else 11)
-            bedrooms_raw = get_val("bedrooms", 11 if len(row) < 25 else 12)
-            egrade_raw = get_val("energy_grade", 12 if len(row) < 25 else 19)
-
-            val = self._extract_valuation(row, col_map)
-            features_raw = str(get_val("features", 24) or "")
+            features_raw = str(get_val("features", 23) or "")
             features = [f.strip() for f in features_raw.split(",") if f.strip()]
-            investment = self._extract_investment(get_val("investment_json", 32))
+            investment = self._extract_investment(get_val("investment_json", 27))
 
             return PropertyEntity(
                 id=p_id,
@@ -308,51 +286,23 @@ class ExcelPropertyRepository:
                 surface=SurfaceArea(surface_val),
                 city=city,
                 postal_code=postal_code,
-                department=str(get_val("department", 10)) or None,
-                rooms=int(rooms_raw) if rooms_raw not in ("", None) else None,
-                bedrooms=int(bedrooms_raw) if bedrooms_raw not in ("", None) else None,
-                bathrooms=(
-                    int(get_val("bathrooms", 13))
-                    if get_val("bathrooms", 13) not in ("", None)
-                    else None
-                ),
-                floor=(
-                    int(get_val("floor", 14)) if get_val("floor", 14) not in ("", None) else None
-                ),
-                has_elevator=(
-                    bool(get_val("has_elevator", 15))
-                    if get_val("has_elevator", 15) not in ("", None)
-                    else None
-                ),
-                charges_monthly=(
-                    float(get_val("charges_monthly", 16))
-                    if get_val("charges_monthly", 16) not in ("", None)
-                    else None
-                ),
-                property_tax_annual=(
-                    float(get_val("property_tax_annual", 17))
-                    if get_val("property_tax_annual", 17) not in ("", None)
-                    else None
-                ),
-                contact_type=ContactType.from_string(str(get_val("contact_type", 18))),
-                energy_grade=EnergyGrade.from_string(str(egrade_raw)),
-                energy_consumption=(
-                    float(get_val("energy_consumption_kwh", 20))
-                    if get_val("energy_consumption_kwh", 20) not in ("", None)
-                    else None
-                ),
-                ghg_grade=GHGGrade.from_string(str(get_val("ghg_grade", 21))),
-                ghg_emission=(
-                    float(get_val("ghg_emission_kg", 22))
-                    if get_val("ghg_emission_kg", 22) not in ("", None)
-                    else None
-                ),
-                has_renovation_potential=bool(get_val("has_renovation_potential", 23) is True),
-                features=features,
                 url=url,
+                department=_opt_str(get_val("department", 10)),
+                rooms=_opt_int(get_val("rooms", 11)),
+                bedrooms=_opt_int(get_val("bedrooms", 12)),
+                bathrooms=_opt_int(get_val("bathrooms", 13)),
+                floor=_opt_int(get_val("floor", 14)),
+                has_elevator=_opt_bool(get_val("has_elevator", 15)),
+                charges_monthly=_opt_float(get_val("charges_monthly", 16)),
+                property_tax_annual=_opt_float(get_val("property_tax_annual", 17)),
+                contact_type=ContactType.from_string(str(get_val("contact_type", 18))),
+                energy_grade=EnergyGrade.from_string(str(get_val("energy_grade", 19))),
+                energy_consumption=_opt_float(get_val("energy_consumption_kwh", 20)),
+                ghg_grade=GHGGrade.from_string(str(get_val("ghg_grade", 21))),
+                ghg_emission=_opt_float(get_val("ghg_emission_kg", 22)),
+                features=features,
                 created_at=created_at,
                 description=str(desc_raw) if desc_raw else "",
-                valuation=val,
                 investment=investment,
             )
         except Exception:
@@ -367,32 +317,40 @@ class ExcelPropertyRepository:
         except (ValueError, TypeError):
             return InvestmentProfile()
 
-    def _extract_valuation(
-        self, row: tuple[Any, ...], col_map: dict[str, int]
-    ) -> ValuationEntity | None:
-        try:
-            m_price_idx = col_map.get("est_market_price_sqm", 25 if len(row) > 25 else 13)
-            yield_idx = col_map.get("est_gross_yield_pct", 26 if len(row) > 25 else 14)
-            disc_idx = col_map.get("discount_pct", 27 if len(row) > 25 else 15)
-            score_idx = col_map.get("deal_score", 28 if len(row) > 25 else 16)
 
-            if m_price_idx < len(row) and row[m_price_idx] != "" and row[m_price_idx] is not None:
-                return ValuationEntity(
-                    estimated_market_price_per_sqm=float(row[m_price_idx]),
-                    estimated_gross_yield=(
-                        float(row[yield_idx])
-                        if yield_idx < len(row) and row[yield_idx] != ""
-                        else 0.0
-                    ),
-                    discount_percentage=(
-                        float(row[disc_idx]) if disc_idx < len(row) and row[disc_idx] != "" else 0.0
-                    ),
-                    deal_score=(
-                        DealScore(str(row[score_idx]))
-                        if score_idx < len(row) and row[score_idx]
-                        else DealScore.UNKNOWN
-                    ),
-                )
-        except Exception:
-            return None
+def _opt_str(value: Any) -> str | None:
+    if value is None:
         return None
+    text = str(value).strip()
+    return text or None
+
+
+def _opt_float(value: Any) -> float | None:
+    if value in ("", None) or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_int(value: Any) -> int | None:
+    if value in ("", None) or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_bool(value: Any) -> bool | None:
+    if value in ("", None):
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"true", "oui", "yes", "1"}:
+        return True
+    if text in {"false", "non", "no", "0"}:
+        return False
+    return None

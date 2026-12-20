@@ -1,8 +1,7 @@
-"""Property and Valuation core domain entities."""
+"""Property core domain entity."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import StrEnum
 from typing import Any
 
 from backend.src.core.entities.investment import InvestmentProfile
@@ -17,30 +16,6 @@ from backend.src.core.entities.value_objects import (
     PropertyType,
     SurfaceArea,
 )
-
-
-class DealScore(StrEnum):
-    """Deal attractiveness category based on discount and gross yield."""
-
-    EXCELLENT = "EXCELLENT"
-    HIGH_YIELD = "HIGH_YIELD"
-    FAIR = "FAIR"
-    OVERPRICED = "OVERPRICED"
-    UNKNOWN = "UNKNOWN"
-
-
-@dataclass(frozen=True)
-class ValuationEntity:
-    """Valuation analysis and deal metrics for a property."""
-
-    estimated_market_price_per_sqm: float
-    estimated_gross_yield: float
-    deal_score: DealScore = DealScore.UNKNOWN
-    discount_percentage: float = 0.0
-
-    @property
-    def is_attractive(self) -> bool:
-        return self.deal_score in (DealScore.EXCELLENT, DealScore.HIGH_YIELD)
 
 
 @dataclass(frozen=True)
@@ -78,9 +53,6 @@ class PropertyEntity:
     property_tax_annual: float | None = None
     agency_fees_included: bool | None = None
     agency_fee_percentage: float | None = None
-    estimated_rent_monthly: float | None = None
-    estimated_gross_yield: float | None = None
-    estimated_net_yield: float | None = None
     contact_type: ContactType = ContactType.OTHER
 
     # Surfaces & exterior amenities
@@ -120,12 +92,6 @@ class PropertyEntity:
     coprop_charges_per_lot: float | None = None
     coprop_has_procedure: bool | None = None
 
-    # Investment Opportunity & ML signals
-    has_renovation_potential: bool = False
-    is_entire_building: bool = False
-    is_subdividable: bool = False
-    keywords_detected: list[str] = field(default_factory=list)
-
     # Content & Media
     description: str = ""
     images: list[str] = field(default_factory=list)
@@ -135,8 +101,7 @@ class PropertyEntity:
     # Investment enrichment collected from summary + detail pages
     investment: InvestmentProfile = field(default_factory=InvestmentProfile)
 
-    # Valuation, Temporal metadata & Schema Version
-    valuation: ValuationEntity | None = None
+    # Temporal metadata & Schema Version
     schema_version: str = "1.0.0"
     published_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -204,8 +169,6 @@ class PropertyEntity:
             "coprop_lots_count": self.coprop_lots_count,
             "coprop_charges_per_lot": self.coprop_charges_per_lot,
             "property_tax_annual": self.property_tax_annual,
-            "estimated_rent_monthly": self.estimated_rent_monthly,
-            "estimated_gross_yield": self.estimated_gross_yield,
             "energy_consumption": self.energy_consumption,
             "ghg_emission": self.ghg_emission,
             "parking_places": self.parking_places,
@@ -241,9 +204,6 @@ class PropertyEntity:
             "is_furnished": self.is_furnished,
             "is_private_seller": self.is_private_seller,
             "is_thermal_sieve": self.is_thermal_sieve,
-            "has_renovation_potential": self.has_renovation_potential,
-            "is_entire_building": self.is_entire_building,
-            "is_subdividable": self.is_subdividable,
             "is_coprop": self.is_coprop,
             "coprop_has_procedure": self.coprop_has_procedure,
             "is_ground_floor": self.is_ground_floor,
@@ -303,8 +263,6 @@ class PropertyEntity:
             "property_tax_annual": self.property_tax_annual,
             "contact_type": self.contact_type.value,
             "is_private_seller": self.is_private_seller,
-            "estimated_rent_monthly": self.estimated_rent_monthly,
-            "estimated_gross_yield": self.estimated_gross_yield,
         }
 
     def _dict_amenities_energy_and_coprop(self) -> dict[str, Any]:
@@ -330,10 +288,6 @@ class PropertyEntity:
 
     def _dict_investment_and_media(self) -> dict[str, Any]:
         return {
-            "has_renovation_potential": self.has_renovation_potential,
-            "is_entire_building": self.is_entire_building,
-            "is_subdividable": self.is_subdividable,
-            "keywords_detected": self.keywords_detected,
             "features": self.features,
             "images": self.images,
             "photos_count": self.photos_count,

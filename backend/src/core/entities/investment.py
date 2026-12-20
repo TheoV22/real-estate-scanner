@@ -137,11 +137,10 @@ class InvestmentProfile:
     has_fiber: bool | None = None
     has_georisques_mention: bool | None = None
 
-    # Location & proximity
+    # Location
     latitude: float | None = None
     longitude: float | None = None
     neighborhood: str | None = None
-    proximity: tuple[str, ...] = ()
     is_address_exact: bool | None = None
 
     # Seller / agency
@@ -226,7 +225,6 @@ class InvestmentProfile:
             "latitude": self.latitude,
             "longitude": self.longitude,
             "neighborhood": self.neighborhood,
-            "proximity": list(self.proximity),
             "is_address_exact": self.is_address_exact,
             "agency_name": self.agency_name,
             "agency_city": self.agency_city,
@@ -245,9 +243,6 @@ class InvestmentProfile:
             for raw in data.get("price_history") or []
             if (entry := PriceHistoryEntry.from_dict(raw)) is not None
         ]
-        proximity = tuple(
-            item for item in (data.get("proximity") or []) if isinstance(item, str) and item
-        )
         return cls(
             detail_fetched_at=_parse_datetime(data.get("detail_fetched_at")),
             detail_url=_opt_str(data.get("detail_url")),
@@ -317,7 +312,6 @@ class InvestmentProfile:
             latitude=_opt_float(data.get("latitude")),
             longitude=_opt_float(data.get("longitude")),
             neighborhood=_opt_str(data.get("neighborhood")),
-            proximity=proximity,
             is_address_exact=_opt_bool(data.get("is_address_exact")),
             agency_name=_opt_str(data.get("agency_name")),
             agency_city=_opt_str(data.get("agency_city")),

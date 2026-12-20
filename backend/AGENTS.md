@@ -41,22 +41,20 @@ If the repo is moved, stale `.venv` shebangs cause `bad interpreter` errors. Fix
 ```text
 backend/src/
 ├── core/
-│   ├── entities/property.py        # PropertyEntity, ValuationEntity, DealScore
+│   ├── entities/property.py        # PropertyEntity, derived flags/ML helpers
 │   ├── entities/investment.py      # InvestmentProfile, PriceHistoryEntry
 │   ├── entities/raw_listing.py     # RawListing summary + structured detail fields
 │   ├── entities/value_objects.py   # Price, SurfaceArea, Coordinates, enums
 │   ├── errors.py                   # DomainError, ScrapingError, PortalBlockedError
 │   └── use_cases/
 │       ├── scan_listings.py        # ScanFilter, ScanResult, ScanListingsUseCase
-│       ├── enrich_listings.py      # EnrichmentResult, EnrichListingsUseCase
-│       ├── evaluate_deal.py        # EvaluateDealUseCase, city benchmarks
+│       ├── enrich_listings.py      # EnrichListingsUseCase, EnrichPropertyUseCase
 │       └── get_properties.py       # GetPropertiesUseCase
-├── ports/                          # typing.Protocol contracts (listing, detail source, repo, raw, notification)
+├── ports/                          # typing.Protocol contracts (listing, detail source, repo, raw)
 └── adapters/
     ├── api/                        # FastAPI app factory, routers, Pydantic schemas
     ├── scrapers/                   # Bien'ici, ParuVendu, Notaires, normalization
-    ├── storage/                    # ExcelPropertyRepository, JsonlRawListingRepository
-    └── notifications/              # InMemoryNotificationAdapter
+    └── storage/                    # ExcelPropertyRepository, JsonlRawListingRepository
 ```
 
 **Imports use the absolute package path**: `from backend.src.core...`, `from backend.src.ports...`.
@@ -81,8 +79,10 @@ Tests run from the repo root (`pythonpath = ["."]`); `make` additionally sets
    `core/errors.py`. Do not validate the same rule again in routes or adapters.
 3. **No I/O**: no HTTP, file, database, clock-not-injected, or environment access. Pure functions and
    deterministic calculations only.
-4. **Behavior with data**: computed properties (`price_per_sqm`, `is_thermal_sieve`, `is_attractive`)
-   live on the entity/value object; do not scatter them into adapters.
+4. **Behavior with data**: trivial derived properties (`price_per_sqm`, `is_thermal_sieve`,
+   `is_private_seller`, floor flags) live on the entity/value object; do not scatter them into
+   adapters. Do not add computed valuations, static benchmarks, or scraper-inferred opportunity
+   signals — expose raw-source data or directly derived facts only.
 5. **Use cases orchestrate**: constructor-injected ports, one public method, return entities or
    frozen result dataclasses. No Pydantic models in `core/`.
 6. **Typed errors**: `DomainError` → `InvalidPriceError`, `InvalidSurfaceError`,
@@ -90,8 +90,9 @@ Tests run from the repo root (`pythonpath = ["."]`); `make` additionally sets
 7. **No `Any` in domain logic**: `Any` is limited to `extra_attributes` and raw scraper payloads and
    must be narrowed before entering a domain rule.
 
-**Scoring rule** (`EvaluateDealUseCase`): discount and gross yield thresholds produce `DealScore`.
-Any change to thresholds or formulas requires a test update and a TAD matrix update.
+**Enrichment rule** (`EnrichListingsUseCase`, `EnrichPropertyUseCase`): detail pages are fetched
+out of band or on demand, reuse the 7-day TTL, persist raw detail payloads before updating Excel,
+and stop a source on `PortalBlockedError`. Outcomes map to HTTP `200`/`404`/`409`/`503`.
 
 ---
 
@@ -114,8 +115,8 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 ### API adapter (`adapters/api/`)
 
 - **App factory**: `create_app(repository=..., scanner_use_case=..., get_properties_use_case=...,
-  evaluator=...)`; inject via `app.dependency_overrides`. Keep `app = create_app()` at module level
-  only for uvicorn.
+  enrich_property_use_case=..., raw_repository=...)`; inject via `app.dependency_overrides`. Keep
+  `app = create_app()` at module level only for uvicorn.
 - **Routers**: `APIRouter(prefix="/api/...", tags=[...])`. Register in `create_app()`.
 - **Thin handlers**: validate with `Query(ge=..., le=...)`/Pydantic, delegate to a use case, map to a
   response schema. No scoring, filtering, deduplication, or persistence logic in routes.
@@ -157,11 +158,6 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
   plus separate structured detail fields (`data/raw/{source}.jsonl`, append-only, latest-wins on
   read while preserving detail). Use `tmp_path` in tests.
 
-### Notification adapter (`adapters/notifications/`)
-
-- Implement `NotificationPort`. Keep side effects isolated; a notifier failure must not corrupt
-  persistence. Extend only with an approved ADR.
-
 ---
 
 ## 6. FastAPI Checklist (per endpoint)
@@ -170,7 +166,8 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 - [ ] Request model in `schemas.py`; response model explicit and registered via `response_model`.
 - [ ] `Annotated[UseCase, Depends(get_x_service)]` used; wiring lives in `create_app()`.
 - [ ] Handler validates, delegates, maps — no business logic.
-- [ ] Status codes: 200 list/detail, 404 missing, 422 validation, 503 upstream portal failure.
+- [ ] Status codes: 200 list/detail/enrich success, 404 missing, 409 enrichment precondition
+      (no raw payload / unsupported source), 422 validation, 503 upstream portal failure.
 - [ ] Error shape consistent (`{"detail": ...}`); domain errors mapped centrally.
 - [ ] `async def` used for I/O; no blocking calls.
 - [ ] Test added with `TestClient` + injected fake/temp repository; no network.
@@ -185,8 +182,8 @@ Any change to thresholds or formulas requires a test update and a TAD matrix upd
 - **Integration** (`backend/tests/integration/`, currently empty): one real vertical slice (use case
   → adapter) using fixtures; no network in CI.
 - **Naming**: `test_<scenario>_<expected_outcome>`.
-- **Coverage**: ≥85% on `core/` and `ports/`; total baseline 88%, core ≈94%, ports 100%. New domain
-  behavior needs a test and a `docs/test-matrices/traceability-matrix.md` row.
+- **Coverage**: ≥85% on `core/` and `ports/`. New domain behavior needs a test and a
+  `docs/test-matrices/traceability-matrix.md` row.
 - Run the targeted test first while iterating, then the full suite before reporting done.
 
 ---

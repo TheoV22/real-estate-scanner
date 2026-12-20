@@ -17,7 +17,7 @@ Scope: `frontend/`. These rules apply to every component, hook, service, and typ
   ```
 
 - No `@ts-ignore` / `@ts-expect-error` without an adjacent written justification.
-- Prefer `interface` for object contracts; union types for closed sets (`DealScore`, `EnergyGrade`).
+- Prefer `interface` for object contracts; union types for closed sets (`EnergyGrade`, `PropertyType`).
 - No non-null assertions (`!`) on nullable API data — handle absence explicitly.
 - API types in `src/types/property.ts` must mirror backend Pydantic response schemas.
 

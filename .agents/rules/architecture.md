@@ -8,7 +8,7 @@ executable guard is `backend/tests/unit/test_architecture_boundary.py`.
 ## 1. Dependency Direction
 
 ```text
-Adapters (HTTP / scrapers / Excel / notifications) ──► Ports (Protocols) ◄── Core (domain + use cases)
+Adapters (HTTP / scrapers / Excel / JSONL raw) ──► Ports (Protocols) ◄── Core (domain + use cases)
 ```
 
 - **Core** (`backend/src/core/`) knows nothing about adapters, HTTP, Pydantic, httpx, openpyxl, or
@@ -29,41 +29,39 @@ graph TD
         SCR["Scraper Adapters"]
         XLS["Excel Repository Adapter"]
         RAW["JSONL Raw Repository Adapter"]
-        NOTIF["In-Memory Notification Adapter"]
     end
 
     subgraph Ports["Ports (Contracts)"]
         P1["«Protocol» ListingSourcePort"]
         P2["«Protocol» PropertyRepositoryPort"]
         P4["«Protocol» RawListingRepositoryPort"]
-        P3["«Protocol» NotificationPort"]
         P5["«Protocol» ListingDetailSourcePort"]
     end
 
     subgraph Core["Core (Domain)"]
         UC1["ScanListingsUseCase"]
         UC4["EnrichListingsUseCase"]
-        UC2["EvaluateDealUseCase"]
+        UC5["EnrichPropertyUseCase"]
         UC3["GetPropertiesUseCase"]
         ENT["PropertyEntity + InvestmentProfile<br/>RawListing + Value Objects"]
     end
 
     API --> UC1
     API --> UC3
+    API --> UC5
     SCR -. "implements" .-> P1
     SCR -. "implements" .-> P5
     XLS -. "implements" .-> P2
     RAW -. "implements" .-> P4
-    NOTIF -. "implements" .-> P3
     UC1 --> P1
     UC1 --> P2
     UC1 --> P4
-    UC1 --> P3
     UC4 --> P5
     UC4 --> P2
     UC4 --> P4
-    UC1 --> UC2
-    UC2 --> ENT
+    UC5 --> P5
+    UC5 --> P2
+    UC5 --> P4
     UC3 --> P2
 ```
 
@@ -100,7 +98,6 @@ graph TD
 | `ListingDetailSourcePort` | Fetch one structured detail payload + merge into an entity | `BienIciAdapter`, `ParuVenduAdapter`, `NotairesAdapter` |
 | `RawListingRepositoryPort` | Persist/read complete raw summary + structured detail payloads | `JsonlRawListingRepository` |
 | `PropertyRepositoryPort` | Dedup, persist, query properties | `ExcelPropertyRepository` |
-| `NotificationPort` | Publish attractive-deal alerts | `InMemoryNotificationAdapter` |
 
 ---
 
@@ -148,7 +145,7 @@ sequenceDiagram
     Port-->>Excel: resolved concrete adapter
     Excel-->>UseCase: list[PropertyEntity]
     UseCase-->>Router: list[PropertyEntity]
-    Router->>Router: map to PropertyResponseSchema
+    Router->>Router: map to PropertySummaryResponseSchema
     Router-->>Client: JSON response
 ```
 
@@ -161,9 +158,7 @@ sequenceDiagram
     participant Scan as "ScanListingsUseCase"
     participant Source as "ListingSourcePort"
     participant RawRepo as "RawListingRepositoryPort"
-    participant Eval as "EvaluateDealUseCase"
     participant Repo as "PropertyRepositoryPort"
-    participant Notify as "NotificationPort"
 
     Client->>Scan: execute(ScanFilter)
     Scan->>Source: fetch_raw_listings(criteria)
@@ -176,12 +171,7 @@ sequenceDiagram
     Scan->>Scan: apply matches_listing gate
     Scan->>Repo: get_existing_ids()
     Repo-->>Scan: set[external_id]
-    loop each new listing
-        Scan->>Eval: execute(property)
-        Eval-->>Scan: property + ValuationEntity
-    end
     Scan->>Repo: save_properties(new_items)
-    Scan->>Notify: send_deal_alert(attractive deals)
     Scan-->>Client: ScanResult
 ```
 

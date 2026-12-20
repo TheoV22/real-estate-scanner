@@ -1,7 +1,6 @@
 """BienICI real estate portal scraper adapter implementing ListingSourcePort."""
 
 import json
-from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -9,13 +8,11 @@ import httpx
 
 from backend.src.adapters.scrapers.normalization import (
     clean_html_text,
-    detect_investment_keywords,
     detect_renovation_potential,
     extract_coprop_details,
     extract_department,
     extract_district,
     extract_features,
-    extract_proximity,
     first_postal_code,
     is_blocked_response,
     merge_profile_into_entity,
@@ -167,7 +164,7 @@ class BienIciAdapter:
             images=images or None,
             features=features,
         )
-        return replace(enriched, has_renovation_potential=True) if has_reno else enriched
+        return enriched
 
     async def _resolve_zone_ids(self, client: httpx.AsyncClient, criteria: ScanFilter) -> list[str]:
         query = first_postal_code(criteria.postal_codes) or criteria.city
@@ -324,7 +321,6 @@ class BienIciAdapter:
         has_reno = detect_renovation_potential(f"{title} {desc}")
         features, amen = self._extract_amenities(ad, desc, has_reno)
         coprop = self._extract_coprop(ad, f"{title} {desc}")
-        invest = self._extract_investment_signals(ad, f"{title} {desc}", prop_type, has_reno)
         contact = self._resolve_contact_type(ad)
         fin = self._extract_financials(ad, contact)
         layout = self._extract_layout(ad)
@@ -343,7 +339,6 @@ class BienIciAdapter:
             **amen,
             **coprop,
             **energy,
-            **invest,
             "features": features,
             "images": self._extract_images(ad),
             "extra_attributes": {"reference": ad.get("reference"), "id": ext_id},
@@ -449,20 +444,6 @@ class BienIciAdapter:
             "coprop_lots_count": text_coprop.get("coprop_lots_count"),
             "coprop_annual_charges": text_coprop.get("coprop_annual_charges"),
             "coprop_has_procedure": text_coprop.get("coprop_has_procedure"),
-        }
-
-    @staticmethod
-    def _extract_investment_signals(
-        ad: dict[str, Any], text: str, prop_type: PropertyType, has_reno: bool
-    ) -> dict[str, Any]:
-        lower = text.lower()
-        is_building = prop_type == PropertyType.BUILDING or "immeuble" in lower
-        is_subdiv = any(word in lower for word in ("division", "divisible", "plateau"))
-        return {
-            "has_renovation_potential": has_reno,
-            "is_entire_building": is_building,
-            "is_subdividable": is_subdiv,
-            "keywords_detected": detect_investment_keywords(text),
         }
 
     @staticmethod
@@ -646,7 +627,6 @@ class BienIciAdapter:
             latitude=coords.latitude if coords else None,
             longitude=coords.longitude if coords else None,
             neighborhood=self._str_or_none(loc.get("neighborhood")),
-            proximity=tuple(extract_proximity(text)),
             is_address_exact=safe_bool(ad.get("addressKnown")),
             agency_name=self._str_or_none(
                 contact_data.get("agencyNameToDisplay")

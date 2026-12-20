@@ -29,7 +29,6 @@ class PropertyRepositoryPort(Protocol):
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,
-        deal_score: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[PropertyEntity]:

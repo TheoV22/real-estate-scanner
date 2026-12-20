@@ -5,20 +5,20 @@ import { FilterBar } from "./components/FilterBar";
 import { PropertyCard } from "./components/PropertyCard";
 import { PropertyDetailModal } from "./components/PropertyDetailModal";
 import { ScanModal } from "./components/ScanModal";
-import { Property, ScanRequest, ScanResponse } from "./types/property";
+import { PropertySummary, ScanRequest, ScanResponse } from "./types/property";
 import { fetchProperties, triggerScan } from "./services/api";
+import { usePropertyDetail } from "./hooks/usePropertyDetail";
 import { LILLE, LILLE_POSTAL_LABEL } from "./config/location";
 import { AlertCircle, Building2, Loader2, Sparkles } from "lucide-react";
 
 export function App() {
-  const [properties, setProperties] = useState<Property[]>([]);
+  const [properties, setProperties] = useState<PropertySummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const detail = usePropertyDetail();
 
   // Filters state
-  const [dealScore, setDealScore] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [minSurface, setMinSurface] = useState("");
 
@@ -28,7 +28,6 @@ export function App() {
     try {
       const data = await fetchProperties({
         postal_codes: LILLE.postalCodes,
-        deal_score: dealScore || undefined,
         max_price: maxPrice ? Number(maxPrice) : undefined,
         min_surface: minSurface ? Number(minSurface) : undefined,
       });
@@ -42,7 +41,7 @@ export function App() {
 
   useEffect(() => {
     loadProperties();
-  }, [dealScore, maxPrice, minSurface]);
+  }, [maxPrice, minSurface]);
 
   const handleScan = async (request: ScanRequest): Promise<ScanResponse> => {
     try {
@@ -68,8 +67,6 @@ export function App() {
         <MetricsOverview properties={properties} />
 
         <FilterBar
-          dealScore={dealScore}
-          setDealScore={setDealScore}
           maxPrice={maxPrice}
           setMaxPrice={setMaxPrice}
           minSurface={minSurface}
@@ -118,7 +115,9 @@ export function App() {
               <PropertyCard
                 key={prop.id}
                 property={prop}
-                onSelect={(p) => setSelectedProperty(p)}
+                onSelect={(summary) => {
+                  void detail.openProperty(summary);
+                }}
               />
             ))}
           </div>
@@ -136,8 +135,15 @@ export function App() {
       />
 
       <PropertyDetailModal
-        property={selectedProperty}
-        onClose={() => setSelectedProperty(null)}
+        property={detail.selectedProperty}
+        isLoading={detail.isLoading}
+        error={detail.error}
+        isEnriching={detail.isEnriching}
+        enrichError={detail.enrichError}
+        onEnrich={() => {
+          void detail.enrichSelected();
+        }}
+        onClose={detail.closeProperty}
       />
     </div>
   );

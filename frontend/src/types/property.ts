@@ -2,9 +2,9 @@ export type PropertyType = "apartment" | "house" | "building" | "land" | "other"
 
 export type EnergyGrade = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "UNKNOWN";
 
-export type DealScore = "EXCELLENT" | "HIGH_YIELD" | "FAIR" | "OVERPRICED" | "UNKNOWN";
-
 export type GHGGrade = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "UNKNOWN";
+
+export type ContactType = "PRIVATE" | "AGENCY" | "OTHER";
 
 export type HeatingType =
   | "INDIVIDUAL_ELECTRIC"
@@ -92,7 +92,6 @@ export interface Investment {
   latitude: number | null;
   longitude: number | null;
   neighborhood: string | null;
-  proximity: string[];
   is_address_exact: boolean | null;
   agency_name: string | null;
   agency_city: string | null;
@@ -101,15 +100,7 @@ export interface Investment {
   has_contact_phone: boolean | null;
 }
 
-export interface Valuation {
-  estimated_market_price_per_sqm: number;
-  estimated_gross_yield: number;
-  deal_score: DealScore;
-  discount_percentage: number;
-  is_attractive: boolean;
-}
-
-export interface Property {
+export interface PropertySummary {
   id: string;
   source: string;
   external_id: string;
@@ -121,14 +112,36 @@ export interface Property {
   city: string;
   postal_code: string;
   url: string;
-  rooms?: number | null;
-  bedrooms?: number | null;
-  description: string;
+  rooms: number | null;
+  bedrooms: number | null;
   energy_grade: EnergyGrade;
   images: string[];
-  valuation?: Valuation | null;
-  investment?: Investment | null;
   created_at: string;
+}
+
+export interface PropertyDetail extends PropertySummary {
+  department: string | null;
+  bathrooms: number | null;
+  floor: number | null;
+  has_elevator: boolean | null;
+  charges_monthly: number | null;
+  annual_charges: number | null;
+  property_tax_annual: number | null;
+  contact_type: ContactType;
+  is_private_seller: boolean;
+  energy_consumption: number | null;
+  ghg_grade: GHGGrade;
+  ghg_emission: number | null;
+  is_thermal_sieve: boolean;
+  description: string;
+  features: string[];
+  photos_count: number;
+  latitude: number | null;
+  longitude: number | null;
+  is_ground_floor: boolean;
+  is_top_floor: boolean;
+  published_at: string | null;
+  investment: Investment;
 }
 
 export interface ScanRequest {
@@ -145,6 +158,5 @@ export interface ScanResponse {
   scanned_count: number;
   new_count: number;
   duplicate_count: number;
-  high_yield_count: number;
-  new_properties: Property[];
+  new_properties: PropertySummary[];
 }

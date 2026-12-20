@@ -15,9 +15,9 @@ interface ScanModalProps {
 }
 
 export const ScanModal: React.FC<ScanModalProps> = ({ isOpen, onClose, onScan }) => {
-  const [maxPrice, setMaxPrice] = useState("450000");
-  const [minSurface, setMinSurface] = useState("30");
-  const [limit, setLimit] = useState("30");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [minSurface, setMinSurface] = useState("");
+  const [limit, setLimit] = useState("");
   const [phase, setPhase] = useState<ScanPhase>("form");
   const [lastResult, setLastResult] = useState<ScanResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);

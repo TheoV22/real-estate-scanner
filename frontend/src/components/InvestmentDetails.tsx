@@ -135,15 +135,6 @@ export const InvestmentDetails: React.FC<InvestmentDetailsProps> = ({ investment
           </div>
         </div>
       )}
-      {inv.proximity.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {inv.proximity.map((item) => (
-            <span key={item} className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-              {item}
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   );
 };

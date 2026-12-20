@@ -136,11 +136,7 @@ def test_notaires_parse_rows_maps_house_and_building():
     assert house.rooms == 5
     assert house.bedrooms == 4
     assert house.land_surface == 54.0
-    assert house.is_subdividable is True
     assert building.postal_code == "59800"
-    assert building.is_entire_building is True
-    assert building.has_renovation_potential is True
-    assert "immeuble de rapport" in building.keywords_detected
 
 
 def test_notaires_parse_rows_skips_missing_surface_and_unsupported_types():
@@ -439,8 +435,6 @@ def test_notaires_apply_detail_merges_price_history_energy_copro_and_contact():
     assert inv.agency_city == "Lille"
     assert inv.has_contact_email is True
     assert inv.has_contact_phone is True
-    assert "metro" in inv.proximity
-    assert "shop" in inv.proximity
     assert enriched.coprop_lots_count == 24
     assert enriched.charges_monthly == 100.0
     assert enriched.carrez_surface == 43.67

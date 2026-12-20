@@ -19,7 +19,6 @@ class GetPropertiesUseCase:
         min_price: float | None = None,
         max_price: float | None = None,
         min_surface: float | None = None,
-        deal_score: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[PropertyEntity]:
@@ -30,7 +29,6 @@ class GetPropertiesUseCase:
             min_price=min_price,
             max_price=max_price,
             min_surface=min_surface,
-            deal_score=deal_score,
             limit=limit,
             offset=offset,
         )

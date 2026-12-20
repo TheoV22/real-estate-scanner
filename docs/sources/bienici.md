@@ -189,10 +189,11 @@ into `payload`). `apply_detail` maps these observed keys into `InvestmentProfile
 ### Fields with no mapping (raw-only candidates)
 
 Any other key present in the live summary or nested detail ad is preserved in the raw payload but
-not mapped into the domain. `features`, `has_renovation_potential`, `is_entire_building`,
-`is_subdividable`, `keywords_detected`, `coprop_lots_count`, `coprop_annual_charges`,
+not mapped into the domain. `features`, `coprop_lots_count`, `coprop_annual_charges`,
 `coprop_has_procedure`, and `photos_count` are derived by `normalization.py` helpers from the
-mapped text/flags.
+mapped text/flags. Scraper-inferred scoring signals (`has_renovation_potential`,
+`is_entire_building`, `is_subdividable`, `keywords_detected`, `proximity`) were removed from the
+domain and are no longer mapped; the underlying raw fields remain available in the payload.
 
 ---
 

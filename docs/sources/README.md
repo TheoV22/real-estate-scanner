@@ -94,11 +94,13 @@ verbatim by the REST API.
 
 The API deliberately exposes a **small frontend contract**, not the full domain entity:
 
-- Top-level keys (19): `id`, `source`, `external_id`, `title`, `property_type`, `price`, `surface`,
-  `price_per_sqm`, `city`, `postal_code`, `url`, `rooms`, `bedrooms`, `description`, `energy_grade`,
-  `images`, `valuation`, `investment`, `created_at`.
-- `investment` is a nested, additive block carrying the structured investment profile (fees,
-  copropriété, energy, structure, amenities, location/proximity, contact, price history).
+- `GET /api/properties` and `POST /api/scan` return slim summaries (16 top-level keys: `id`,
+  `source`, `external_id`, `title`, `property_type`, `price`, `surface`, `price_per_sqm`, `city`,
+  `postal_code`, `url`, `rooms`, `bedrooms`, `energy_grade`, `images`, `created_at`).
+- `GET /api/properties/{id}` and `POST /api/properties/{id}/enrich` return the full detail schema
+  with charges, layout/energy flags, features, description, `photos_count`, and the nested
+  `investment` block (fees, copropriété, energy, structure, amenities, location, contact, price
+  history). Raw portal payloads stay in backend storage.
 
 See [`../api/rest-contract.md`](../api/rest-contract.md). Raw payloads and non-exposed domain fields
 stay in backend storage.

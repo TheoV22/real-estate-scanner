@@ -21,7 +21,7 @@
 Never mix unit and integration concerns in one file. Domain tests must be fast and free of network,
 disk, and clock dependencies.
 
-Current baseline: **93 unit tests** in `backend/tests/unit/`; `backend/tests/integration/` is empty
+Current baseline: **97 unit tests** in `backend/tests/unit/`; `backend/tests/integration/` is empty
 and reserved for real vertical slices.
 
 ---
@@ -32,7 +32,7 @@ and reserved for real vertical slices.
 - Functions: `test_<scenario>_<expected_outcome>`.
   - `test_property_entity_raises_on_negative_price`
   - `test_scan_properties_deduplicates_existing_external_ids`
-  - `test_evaluate_deal_returns_excellent_for_large_discount`
+  - `test_enrich_property_persists_detail_and_is_fresh_on_repeat`
 - One behavior per test; arrange/act/assert with clear sections when non-trivial.
 - Use `pytest.fixture` for wiring; use `tmp_path` for Excel files (never the real
   `data/properties.xlsx`).
@@ -42,7 +42,7 @@ and reserved for real vertical slices.
 ## 4. Mocking Strategy
 
 - **Unit tests**: fake the **Port** (`ListingSourcePort`, `ListingDetailSourcePort`,
-  `PropertyRepositoryPort`, `RawListingRepositoryPort`, `NotificationPort`) or mock `httpx`
+  `PropertyRepositoryPort`, `RawListingRepositoryPort`) or mock `httpx`
   responses. Never mock framework internals. Use `tmp_path` for JSONL raw-store tests and `asyncio`
   sleep injection for enrichment pacing tests.
 - **API tests**: inject a use case or a temp repository through `create_app(...)`; override
@@ -69,8 +69,7 @@ class FakeRepository:
 
 ## 5. Coverage Gate
 
-- **≥ 85%** on `backend/src/core/` and `backend/src/ports/` (current: core ≈ 94%, ports 100%).
-- Total baseline: 88%.
+- **≥ 85%** on `backend/src/core/` and `backend/src/ports/`.
 - Every domain invariant/business rule must have an explicit test and a row in
   `docs/test-matrices/traceability-matrix.md`.
 - New code without tests must be explicitly justified and approved.

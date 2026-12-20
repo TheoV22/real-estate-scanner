@@ -1,6 +1,6 @@
-# Real Estate Scanner — French Deal Finder & Evaluator
+# Real Estate Scanner — French Property Listing Scanner & Dashboard
 
-An automated French real estate scanner and deal evaluator built with **Hexagonal (Ports & Adapters) Architecture**, **FastAPI**, **openpyxl**, **BeautifulSoup**, and **React + Tailwind CSS**.
+An automated French real estate scanner and dashboard built with **Hexagonal (Ports & Adapters) Architecture**, **FastAPI**, **openpyxl**, **BeautifulSoup**, and **React + Tailwind CSS**. It exposes only raw-source data and directly derived facts (e.g. price per m²) — no static benchmarks or estimated yields.
 
 ---
 
@@ -17,7 +17,6 @@ graph TD
         A_Excel["Excel Storage Adapter (openpyxl)"]
         A_Raw["JSONL Raw Payload Store"]
         A_API["FastAPI REST Controller"]
-        A_Notify["In-Memory Deal Alert Adapter"]
     end
 
     subgraph Ports["Ports (backend/src/ports)"]
@@ -25,14 +24,13 @@ graph TD
         P_Detail["ListingDetailSourcePort (Protocol)"]
         P_Repo["PropertyRepositoryPort (Protocol)"]
         P_Raw["RawListingRepositoryPort (Protocol)"]
-        P_Notify["NotificationPort (Protocol)"]
     end
 
     subgraph Core["Core Domain (backend/src/core)"]
         C_Entities["Property + InvestmentProfile + RawListing Entities"]
         C_Scan["ScanListingsUseCase"]
         C_Enrich["EnrichListingsUseCase"]
-        C_Eval["EvaluateDealUseCase"]
+        C_EnrichProp["EnrichPropertyUseCase"]
         C_Get["GetPropertiesUseCase"]
     end
 
@@ -40,20 +38,21 @@ graph TD
     UI --> A_API
     A_API --> C_Scan
     A_API --> C_Get
+    A_API --> C_EnrichProp
     A_Scrap -.-> P_Source
     A_Scrap -.-> P_Detail
     A_Excel -.-> P_Repo
     A_Raw -.-> P_Raw
-    A_Notify -.-> P_Notify
     C_Scan --> P_Source
     C_Scan --> P_Repo
     C_Scan --> P_Raw
-    C_Scan --> P_Notify
-    C_Scan --> C_Eval
     C_Enrich --> P_Detail
     C_Enrich --> P_Repo
     C_Enrich --> P_Raw
-    C_Eval --> C_Entities
+    C_EnrichProp --> P_Detail
+    C_EnrichProp --> P_Repo
+    C_EnrichProp --> P_Raw
+    C_Get --> P_Repo
 ```
 
 ---
@@ -61,11 +60,10 @@ graph TD
 ## ✨ Features
 
 - **Portal Scrapers (Bien'ici, ParuVendu, Notaires)**: Extract live French property listings from three verified sources (see [ADR-0003](docs/adr/0003-portal-sources-rework.md), [ADR-0004](docs/adr/0004-raw-capture-and-slim-api.md), and [ADR-0005](docs/adr/0005-detail-enrichment-and-investment-profile.md)). Each adapter preserves the complete raw portal payload before normalization; per-source endpoints, filters, detail enrichment, and field inventories live in [`docs/sources/`](docs/sources/README.md). Portal failures are logged and skipped; no mock or fabricated listings are ever persisted, and every listing is post-filtered to the requested criteria.
-- **Resumable Investment Enrichment**: A separate, polite detail-page pass (`make enrich` / `scripts/enrich.py`) enriches persisted listings with copropriété, fees, price history, energy diagnostics, structure, amenities, proximity, and contact data. It uses bounded batches (default 20/source/run), a 7-day freshness TTL, per-source delays (Bien'ici 0.5 s, ParuVendu 3 s, Notaires 10 s), and stops a source on captcha/throttling while keeping prior progress. ParuVendu detail pages are stored as compact structured JSON, never raw HTML.
-- **Deal Valuation Engine**: Calculates price per m², compares against regional market benchmarks (Paris, Lyon, Marseille, Bordeaux, Lille, Nice, etc.), and computes gross rental yield.
+- **Resumable Investment Enrichment**: A polite detail-page pass (`make enrich` / `scripts/enrich.py`) enriches persisted listings with copropriété, fees, price history, energy diagnostics, structure, amenities, and contact data. It uses bounded batches (default 20/source/run), a 7-day freshness TTL, per-source delays (Bien'ici 0.5 s, ParuVendu 3 s, Notaires 10 s), and stops a source on captcha/throttling while keeping prior progress. ParuVendu detail pages are stored as compact structured JSON, never raw HTML. A single property can also be enriched on demand from the dashboard (`POST /api/properties/{id}/enrich`).
 - **Persistent Stores**: Normalized listings (including a JSON `InvestmentProfile`) are deduplicated and persisted in `data/properties.xlsx` (in-place detail updates and export support included); complete raw summary payloads and structured detail payloads are appended to `data/raw/{source}.jsonl`.
-- **FastAPI REST API**: Endpoints for querying (`/api/properties`), triggering live scans (`/api/scan`), and exporting spreadsheets (`/api/properties/export/excel`). Responses keep the slim top-level contract and add one nested `investment` block with structured detail data.
-- **Interactive UI (React + Tailwind)**: Lille-focused dashboard (postal codes `59000` + `59800`) featuring deal badges, gross yield indicators, scan triggers, and detail modal inspections including investment intelligence sections.
+- **FastAPI REST API**: Endpoints for querying slim list summaries (`/api/properties`), reading full details (`/api/properties/{id}`), on-demand detail enrichment (`/api/properties/{id}/enrich`), triggering live scans (`/api/scan`), and exporting spreadsheets (`/api/properties/export/excel`).
+- **Interactive UI (React + Tailwind)**: Lille-focused dashboard (postal codes `59000` + `59800`) featuring price/budget filters, scan triggers, and a detail modal with investment intelligence sections and on-demand enrichment.
 
 ---
 

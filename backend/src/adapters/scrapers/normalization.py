@@ -43,24 +43,6 @@ RENOVATION_KEYWORDS = [
     "renovation",
 ]
 
-INVESTMENT_KEYWORDS = [
-    "immeuble de rapport",
-    "immeuble",
-    "rentabilité",
-    "rendement",
-    "idéal investisseur",
-    "ideal investisseur",
-    "colocation",
-    "déficit foncier",
-    "lmnp",
-    "pinel",
-    "plateau",
-    "division",
-    "plus-value",
-    "cashflow",
-    "cash-flow",
-]
-
 
 def clean_html_text(text: str | None) -> str:
     """Strip HTML tags and normalize whitespace."""
@@ -163,24 +145,6 @@ def safe_bool(val: Any) -> bool | None:
     if text in {"false", "non", "no", "0", "n"}:
         return False
     return None
-
-
-def extract_proximity(text: str) -> list[str]:
-    """Detect public-transport, school and shop proximity keywords in free text."""
-    lower = text.lower()
-    tokens: list[str] = []
-    mapping = {
-        "metro": ("métro", "metro"),
-        "tram": ("tramway", "tram "),
-        "bus": ("bus ", "ligne de bus", "arrêt de bus", "arret de bus"),
-        "train": ("gare", "train"),
-        "school": ("école", "ecole", "collège", "college", "lycée", "lycee", "faculté"),
-        "shop": ("commerce", "boutique", "supermarché", "supermarche", "épicerie"),
-    }
-    for canonical, needles in mapping.items():
-        if any(needle in lower for needle in needles):
-            tokens.append(canonical)
-    return tokens
 
 
 def is_blocked_response(status_code: int, text: str = "") -> bool:
@@ -360,12 +324,6 @@ def first_not_none(*values: Any) -> Any:
         if v is not None:
             return v
     return None
-
-
-def detect_investment_keywords(text: str) -> list[str]:
-    """Extract list of detected investment opportunity keywords."""
-    lower = text.lower()
-    return [kw for kw in INVESTMENT_KEYWORDS if kw in lower]
 
 
 def standardize_city(city: str | None) -> str:

@@ -12,6 +12,7 @@
 | [`adr/0003-portal-sources-rework.md`](adr/0003-portal-sources-rework.md) | Why PAP/Logic-Immo/SeLoger were dropped and Bien'ici/ParuVendu/Notaires were adopted |
 | [`adr/0004-raw-capture-and-slim-api.md`](adr/0004-raw-capture-and-slim-api.md) | Why raw portal payloads are stored in JSONL before mapping and the API exposes only a slim frontend contract (partially superseded by ADR-0005) |
 | [`adr/0005-detail-enrichment-and-investment-profile.md`](adr/0005-detail-enrichment-and-investment-profile.md) | Why detail enrichment is a separate resumable/polite pass, structured investment profile storage, and the additive nested `investment` API block |
+| [`adr/0006-remove-computed-fields-and-on-demand-detail.md`](adr/0006-remove-computed-fields-and-on-demand-detail.md) | Why valuation/benchmark/inferred fields were removed, slim-list vs full-detail API split, on-demand enrichment, and clean Excel schema |
 | [`sources/README.md`](sources/README.md) | Per-source endpoints, retrieval filters, raw payload structure, and field inventories |
 | [`sources/bienici.md`](sources/bienici.md), [`sources/paruvendu.md`](sources/paruvendu.md), [`sources/notaires.md`](sources/notaires.md) | Source contracts |
 | [`adr/template.md`](adr/template.md) | ADR skeleton; copy to `adr/XXXX-kebab-title.md` |

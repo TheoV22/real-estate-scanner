@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from backend.src.adapters.storage.excel_repository import ExcelPropertyRepository
-from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
+from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import EnergyGrade, Price, PropertyType, SurfaceArea
 
 
@@ -35,12 +35,6 @@ async def test_excel_repository_save_and_retrieve(temp_excel_path: Path):
         rooms=3,
         bedrooms=2,
         energy_grade=EnergyGrade.D,
-        valuation=ValuationEntity(
-            estimated_market_price_per_sqm=10000.0,
-            estimated_gross_yield=4.2,
-            deal_score=DealScore.FAIR,
-            discount_percentage=9.09,
-        ),
     )
 
     prop2 = PropertyEntity(
@@ -57,12 +51,6 @@ async def test_excel_repository_save_and_retrieve(temp_excel_path: Path):
         rooms=5,
         bedrooms=3,
         energy_grade=EnergyGrade.C,
-        valuation=ValuationEntity(
-            estimated_market_price_per_sqm=4500.0,
-            estimated_gross_yield=5.6,
-            deal_score=DealScore.HIGH_YIELD,
-            discount_percentage=22.22,
-        ),
     )
 
     saved_count = await repo.save_properties([prop1, prop2])
@@ -82,8 +70,8 @@ async def test_excel_repository_save_and_retrieve(temp_excel_path: Path):
     lyon_props = await repo.list_properties(city="Lyon")
     assert len(lyon_props) == 1
     assert lyon_props[0].city == "Lyon"
-    assert lyon_props[0].valuation is not None
-    assert lyon_props[0].valuation.deal_score == DealScore.HIGH_YIELD
+    assert lyon_props[0].external_id == "bienici-222"
+    assert not hasattr(lyon_props[0], "valuation")
 
     # Query by ID
     fetched = await repo.get_by_id("prop-test-1")

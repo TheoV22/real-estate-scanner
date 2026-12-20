@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from backend.src.core.entities.property import DealScore, PropertyEntity, ValuationEntity
+from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.value_objects import EnergyGrade, Price, PropertyType, SurfaceArea
 
 
@@ -22,18 +22,6 @@ def test_property_entity_computes_price_per_sqm():
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
     )
     assert prop.price_per_sqm == 5000.0
-
-
-def test_valuation_entity_evaluation():
-    val = ValuationEntity(
-        estimated_market_price_per_sqm=5500.0,
-        estimated_gross_yield=5.2,
-        deal_score=DealScore.HIGH_YIELD,
-        discount_percentage=9.09,
-    )
-    assert val.deal_score == DealScore.HIGH_YIELD
-    assert val.estimated_gross_yield == 5.2
-    assert val.is_attractive is True
 
 
 def test_property_entity_standardized_contract_fields():
@@ -65,14 +53,12 @@ def test_property_entity_standardized_contract_fields():
         energy_consumption=350.0,
         ghg_grade=GHGGrade.E,
         ghg_emission=45.0,
-        has_renovation_potential=True,
         features=["cellar", "renovation_potential"],
         extra_attributes={"raw_portal": "pap"},
     )
 
     assert prop.is_private_seller is True
     assert prop.annual_charges == 1200.0
-    assert prop.has_renovation_potential is True
     assert prop.department == "75"
     assert prop.district == 10
     assert "renovation_potential" in prop.features
@@ -107,10 +93,6 @@ def test_property_entity_contract_defaults():
     assert prop.coprop_annual_charges is None
     assert prop.coprop_charges_per_lot is None
     assert prop.coprop_has_procedure is None
-    assert prop.has_renovation_potential is False
-    assert prop.is_entire_building is False
-    assert prop.is_subdividable is False
-    assert prop.keywords_detected == []
     assert prop.extra_attributes == {}
 
 
@@ -155,8 +137,6 @@ def test_property_entity_contract_full_ml_features():
         building_condition=BuildingCondition.TO_RENOVATE,
         charges_monthly=150.0,
         property_tax_annual=1800.0,
-        estimated_rent_monthly=3200.0,
-        estimated_gross_yield=8.53,
         contact_type=ContactType.PRIVATE,
         energy_grade=EnergyGrade.F,
         energy_consumption=360.0,
@@ -170,19 +150,9 @@ def test_property_entity_contract_full_ml_features():
         coprop_annual_charges=1800.0,
         coprop_charges_per_lot=450.0,
         coprop_has_procedure=False,
-        has_renovation_potential=True,
-        is_entire_building=True,
-        is_subdividable=True,
-        keywords_detected=["immeuble de rapport", "rentabilité", "travaux"],
         features=["renovation_potential"],
         images=["https://img.seloger.com/1.jpg", "https://img.seloger.com/2.jpg"],
         description="Immeuble de rapport composé de 4 lots, travaux de rénovation à prévoir.",
-        valuation=ValuationEntity(
-            estimated_market_price_per_sqm=3000.0,
-            estimated_gross_yield=8.53,
-            deal_score=DealScore.HIGH_YIELD,
-            discount_percentage=16.6,
-        ),
         created_at=created,
         scanned_at=created,
     )
@@ -204,9 +174,6 @@ def test_property_entity_contract_full_ml_features():
     assert ml_feats["price_per_sqm"] == 2500.0
     assert ml_feats["property_type"] == "building"
     assert ml_feats["is_thermal_sieve"] is True
-    assert ml_feats["has_renovation_potential"] is True
-    assert ml_feats["is_entire_building"] is True
-    assert ml_feats["is_subdividable"] is True
     assert ml_feats["is_private_seller"] is True
     assert ml_feats["coprop_lots_count"] == 4
     assert ml_feats["energy_grade"] == "F"
@@ -214,20 +181,22 @@ def test_property_entity_contract_full_ml_features():
     assert ml_feats["department"] == "59"
     assert ml_feats["latitude"] == 50.6292
     assert ml_feats["longitude"] == 3.0573
-    assert ml_feats["estimated_gross_yield"] == 8.53
+    assert "has_renovation_potential" not in ml_feats
+    assert "estimated_gross_yield" not in ml_feats
 
     # Serialization
     prop_dict = prop.to_dict()
     assert prop_dict["schema_version"] == "1.0.0"
     assert prop_dict["source"] == "seloger"
-    assert prop_dict["is_entire_building"] is True
+    assert "valuation" not in prop_dict
+    assert "keywords_detected" not in prop_dict
+    assert prop_dict["features"] == ["renovation_potential"]
     assert len(prop_dict["images"]) == 2
 
 
 def test_standardization_and_cleaning_helpers():
     from backend.src.adapters.scrapers.normalization import (
         clean_html_text,
-        detect_investment_keywords,
         detect_renovation_potential,
         extract_coprop_details,
         standardize_city,
@@ -246,13 +215,6 @@ def test_standardization_and_cleaning_helpers():
     # Renovation detection
     text_reno = "Bel appartement avec travaux de rénovation et gros potentiel."
     assert detect_renovation_potential(text_reno) is True
-
-    # Investment keywords detection
-    text_invest = "Immeuble de rapport à Lille, forte rentabilité pour colocation."
-    keywords = detect_investment_keywords(text_invest)
-    assert "immeuble de rapport" in keywords
-    assert "rentabilité" in keywords
-    assert "colocation" in keywords
 
     # Coprop text parsing
     coprop_text = (

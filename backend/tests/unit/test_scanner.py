@@ -6,7 +6,6 @@ from backend.src.core.entities.property import PropertyEntity
 from backend.src.core.entities.raw_listing import RawListing
 from backend.src.core.entities.value_objects import Price, PropertyType, SurfaceArea
 from backend.src.core.errors import ScrapingError
-from backend.src.core.use_cases.evaluate_deal import EvaluateDealUseCase
 from backend.src.core.use_cases.scan_listings import ScanFilter, ScanListingsUseCase
 
 
@@ -50,15 +49,6 @@ class MockPropertyRepositoryPort:
         return len(properties)
 
 
-class MockNotificationPort:
-    def __init__(self):
-        self.alerts: list[PropertyEntity] = []
-
-    async def send_deal_alert(self, property_deal: PropertyEntity) -> bool:
-        self.alerts.append(property_deal)
-        return True
-
-
 class MockRawListingRepository:
     def __init__(self):
         self.saved: list[RawListing] = []
@@ -88,7 +78,7 @@ class UnmappableListingSource:
 
 
 @pytest.mark.asyncio
-async def test_scan_listings_deduplicates_and_saves_and_notifies():
+async def test_scan_listings_deduplicates_and_saves():
     p1 = PropertyEntity(
         id="prop-1",
         source="bienici",
@@ -105,7 +95,7 @@ async def test_scan_listings_deduplicates_and_saves_and_notifies():
         id="prop-2",
         source="bienici",
         external_id="ext-new-2",
-        title="High Yield Bargain",
+        title="Renovation Project",
         property_type=PropertyType.APARTMENT,
         price=Price(100000.0),
         surface=SurfaceArea(50.0),
@@ -116,17 +106,10 @@ async def test_scan_listings_deduplicates_and_saves_and_notifies():
 
     source = MockListingSourcePort([p1, p2])
     repo = MockPropertyRepositoryPort(existing_ids={"ext-existing-1"})
-    notifier = MockNotificationPort()
-    evaluator = EvaluateDealUseCase(
-        city_benchmark_prices={"lyon": 4000.0},
-        city_benchmark_rents_per_sqm={"lyon": 16.0},
-    )
 
     scanner = ScanListingsUseCase(
         listing_sources=[source],
         repository=repo,
-        evaluator=evaluator,
-        notifier=notifier,
     )
 
     result = await scanner.execute(ScanFilter(city="Lyon", max_price=300000.0))
@@ -136,7 +119,6 @@ async def test_scan_listings_deduplicates_and_saves_and_notifies():
     assert result.duplicate_count == 1
     assert len(repo.saved_properties) == 1
     assert repo.saved_properties[0].external_id == "ext-new-2"
-    assert len(notifier.alerts) >= 1
 
 
 class RecordingListingSource:
@@ -166,7 +148,6 @@ async def test_scan_persists_raw_listings_even_when_normalization_fails():
     scanner = ScanListingsUseCase(
         listing_sources=[UnmappableListingSource()],
         repository=MockPropertyRepositoryPort(),
-        evaluator=EvaluateDealUseCase(),
         raw_repository=raw_repo,
     )
 
@@ -183,7 +164,6 @@ async def test_scan_expands_postal_codes_into_one_fetch_per_code():
     scanner = ScanListingsUseCase(
         listing_sources=[source],
         repository=MockPropertyRepositoryPort(),
-        evaluator=EvaluateDealUseCase(),
     )
 
     await scanner.execute(ScanFilter(city="Lille", postal_codes=("59000", "59800")))
@@ -198,7 +178,6 @@ async def test_scan_without_postal_codes_fetches_once():
     scanner = ScanListingsUseCase(
         listing_sources=[source],
         repository=MockPropertyRepositoryPort(),
-        evaluator=EvaluateDealUseCase(),
     )
 
     await scanner.execute(ScanFilter(city="Lyon"))
@@ -234,7 +213,6 @@ async def test_scan_discards_listings_outside_requested_postal_codes():
     scanner = ScanListingsUseCase(
         listing_sources=[source],
         repository=repo,
-        evaluator=EvaluateDealUseCase(),
     )
 
     result = await scanner.execute(ScanFilter(city="Lille", postal_codes=("59000",)))
@@ -327,7 +305,6 @@ async def test_scan_logs_and_keeps_partial_results_when_a_source_fails(caplog):
     scanner = ScanListingsUseCase(
         listing_sources=[failing, working],
         repository=MockPropertyRepositoryPort(),
-        evaluator=EvaluateDealUseCase(),
     )
 
     with caplog.at_level(logging.WARNING):
@@ -343,7 +320,6 @@ async def test_scan_returns_empty_result_when_all_sources_fail(caplog):
     scanner = ScanListingsUseCase(
         listing_sources=[FailingListingSource(), FailingListingSource()],
         repository=MockPropertyRepositoryPort(),
-        evaluator=EvaluateDealUseCase(),
     )
 
     with caplog.at_level(logging.WARNING):

@@ -1,6 +1,6 @@
 # ADR-0004 — Raw Portal Payload Capture and Slim Frontend API Contract
 
-- **Status**: Accepted (partially superseded by ADR-0005)
+- **Status**: Accepted (partially superseded by ADR-0005 and ADR-0006)
 - **Date**: 2026-12-16
 - **Deciders**: Project owner, AI pair programmer
 - **Related**: ADR-0002, ADR-0003, ADR-0005, `docs/api/rest-contract.md`,
@@ -60,13 +60,14 @@ keeping these 18 top-level fields unchanged.
 5. **The use case, not adapters, owns the authoritative filter.**
    Add `ScanFilter.matches_listing(entity)` applying postal-code scope, price bounds, minimum
    surface, and property type. Adapters may pre-filter to limit traffic, but the use case applies
-   this gate before evaluation and persistence.
+   this gate before persistence.
 
 6. **The API returns only the frontend contract.**
    Slim `PropertyResponseSchema` to exactly 18 fields consumed by the dashboard:
    `id`, `source`, `external_id`, `title`, `property_type`, `price`, `surface`, `price_per_sqm`,
    `city`, `postal_code`, `url`, `rooms`, `bedrooms`, `description`, `energy_grade`, `images`,
-   `valuation`, `created_at`. Both list and detail endpoints use the same schema. Domain richness
+   `valuation`, `created_at`. Both list and detail endpoints initially used the same schema
+   (superseded by ADR-0006: slim list summary + full detail schema). Domain richness
    and raw payloads remain in the backend stores; fields are added to the API only together with
    frontend usage.
 

@@ -14,13 +14,11 @@ from bs4.element import Tag
 
 from backend.src.adapters.scrapers.normalization import (
     clean_html_text,
-    detect_investment_keywords,
     detect_renovation_potential,
     extract_coprop_details,
     extract_department,
     extract_district,
     extract_features,
-    extract_proximity,
     first_postal_code,
     is_blocked_response,
     merge_profile_into_entity,
@@ -307,8 +305,6 @@ class ParuVenduAdapter:
             features=sorted(set(features)),
         )
         updates: dict[str, Any] = {"investment": merged}
-        if has_reno:
-            updates["has_renovation_potential"] = True
         if merged.detail_fetched_at is not None:
             updates["investment"] = replace(merged, detail_fetched_at=merged.detail_fetched_at)
         return replace(enriched, **updates)
@@ -337,7 +333,6 @@ class ParuVenduAdapter:
             rooms=safe_int(payload.get("rooms")),
             bedrooms=safe_int(payload.get("bedrooms")),
             seller_type=seller_type,
-            proximity=tuple(extract_proximity(description)),
         )
 
     def _detail_profile(
@@ -411,7 +406,6 @@ class ParuVenduAdapter:
             is_duplex=safe_bool(chars.get("is_duplex")),
             has_fiber=safe_bool(chars.get("has_fiber")),
             has_georisques_mention=safe_bool(detail.get("has_georisques_mention")),
-            proximity=tuple(extract_proximity(description)),
             agency_name=self._optional_str(contact.get("agency_name")),
             seller_type=seller_type,
             has_contact_email=safe_bool(contact.get("has_email")),
@@ -810,7 +804,6 @@ class ParuVenduAdapter:
         text = f"{title} {description}"
         has_reno = detect_renovation_potential(text)
         coprop = extract_coprop_details(description)
-        lower = text.lower()
         images = [str(image) for image in payload.get("images") or [] if image]
         return PropertyEntity(
             id=f"paruvendu-{external_id}",
@@ -835,10 +828,6 @@ class ParuVenduAdapter:
             description=description,
             images=images,
             features=extract_features(description=description, has_renovation=has_reno),
-            has_renovation_potential=has_reno,
-            is_entire_building=property_type == PropertyType.BUILDING or "immeuble" in lower,
-            is_subdividable=any(word in lower for word in ("division", "divisible", "plateau")),
-            keywords_detected=detect_investment_keywords(text),
             is_coprop=coprop.get("is_coprop"),
             coprop_lots_count=coprop.get("coprop_lots_count"),
             coprop_annual_charges=coprop.get("coprop_annual_charges"),

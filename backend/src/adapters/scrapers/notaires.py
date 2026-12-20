@@ -9,13 +9,11 @@ import httpx
 
 from backend.src.adapters.scrapers.normalization import (
     clean_html_text,
-    detect_investment_keywords,
     detect_renovation_potential,
     extract_coprop_details,
     extract_department,
     extract_district,
     extract_features,
-    extract_proximity,
     first_postal_code,
     is_blocked_response,
     merge_profile_into_entity,
@@ -170,7 +168,7 @@ class NotairesAdapter:
             images=images or None,
             features=features,
         )
-        return replace(enriched, has_renovation_potential=True) if has_reno else enriched
+        return enriched
 
     async def _resolve_localites(
         self, client: httpx.AsyncClient, criteria: ScanFilter, query: str
@@ -386,13 +384,6 @@ class NotairesAdapter:
             description=description,
             images=[image] if image else [],
             features=features,
-            has_renovation_potential=has_reno,
-            is_entire_building=property_type == PropertyType.BUILDING
-            or "immeuble" in description.lower(),
-            is_subdividable=any(
-                word in description.lower() for word in ("division", "divisible", "plateau")
-            ),
-            keywords_detected=detect_investment_keywords(text),
             is_coprop=coprop.get("is_coprop"),
             coprop_lots_count=coprop.get("coprop_lots_count"),
             coprop_annual_charges=coprop.get("coprop_annual_charges"),
@@ -437,7 +428,6 @@ class NotairesAdapter:
             bedrooms=self._positive_int(row.get("nbChambres")),
             building_condition=BuildingCondition.NEW if is_new else BuildingCondition.UNKNOWN,
             work_to_do=True if has_reno else None,
-            proximity=tuple(extract_proximity(description)),
             seller_type="notaire",
         )
 
@@ -503,7 +493,6 @@ class NotairesAdapter:
         has_garage = self._first_bool(sub, ("garage", "box", "boxFerme"))
         if has_garage is None and self._first_int(sub, ("nbGarages",)):
             has_garage = True
-        proximity = self._detail_proximity(sub, description)
         contact_name = self._first_str(contact, ("raisonSociale", "nom", "nomOffice"))
         contact_city = self._first_str(contact, ("ville",))
         email = self._first_str(contact, ("mail", "email"))
@@ -578,7 +567,6 @@ class NotairesAdapter:
             has_air_conditioning=self._first_bool(sub, ("climatisation",)),
             has_fiber=self._first_bool(sub, ("fibre", "fibreOptique")),
             has_georisques_mention=self._first_bool(sub, ("georisques",)),
-            proximity=proximity,
             agency_name=contact_name,
             agency_city=contact_city,
             seller_type="notaire",
@@ -734,22 +722,6 @@ class NotairesAdapter:
             if any(safe_bool(sub.get(key)) is True for key in keys):
                 features.append(tag)
         return sorted(set(features))
-
-    @staticmethod
-    def _detail_proximity(sub: dict[str, Any], description: str) -> tuple[str, ...]:
-        tokens = set(extract_proximity(description))
-        flags = {
-            "metro": "checkMetro",
-            "tram": "checkTram",
-            "bus": "checkBus",
-            "train": "checkGare",
-            "school": "checkEcole",
-            "shop": "checkCommerce",
-        }
-        for token, key in flags.items():
-            if safe_bool(sub.get(key)) is True:
-                tokens.add(token)
-        return tuple(sorted(tokens))
 
     @staticmethod
     def _normalize_payer(value: Any) -> str | None:
